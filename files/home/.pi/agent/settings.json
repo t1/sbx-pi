@@ -1,0 +1,14 @@
+{
+  "defaultProvider": "requesty-export",
+  "defaultModel": "mistral/mistral-large-4",
+  "defaultThinkingLevel": "medium",
+  "packages": [
+    "git:github.com/t1/tdder",
+    "npm:pi-requesty-discover"
+  ],
+  "extensions": [
+    "+builtin:mcp",
+    "+builtin:tool-search"
+  ],
+  "enableInstallTelemetry": false
+}

@@ -1,0 +1,79 @@
+# Sandbox kit that runs the pi coding agent (https://github.com/badlogic/pi-mono)
+# inside a Docker Sandbox via `sbx run pi`.
+schemaVersion: "2"
+kind: sandbox
+name: pi
+version: "1.0.0"
+description: Pi coding agent in an isolated Docker sandbox
+
+sandbox:
+  # Base image ships Node.js (pi is a Node.js CLI); the -docker flavor also
+  # includes the Docker CLI so Testcontainers/dev services can reach the
+  # host's Docker daemon. Swap for another docker/sandbox-templates:* tag
+  # if you need a different toolchain.
+  image: "docker/sandbox-templates:claude-code-docker"
+  entrypoint: [pi]
+
+permissions:
+  network:
+    allow:
+      # npm registry for the install step
+      - "registry.npmjs.org:443"
+      # ubuntu archive for apt (jdk, maven, unzip, curl) — this image's apt
+      # sources point at ports.ubuntu.com, so that one is required
+      - "archive.ubuntu.com:80"
+      - "archive.ubuntu.com:443"
+      - "security.ubuntu.com:80"
+      - "security.ubuntu.com:443"
+      - "ports.ubuntu.com:80"
+      - "ports.ubuntu.com:443"
+      # github for pi's git: package (git:github.com/t1/tdder)
+      - "github.com:443"
+      - "codeload.github.com:443"
+      - "api.github.com:443"
+      # maven central for the jbang binary distribution (github release
+      # assets are unreachable through the sandbox proxy)
+      - "repo1.maven.org:443"
+      # host gateway so the sandbox can reach host-local services (e.g. the
+      # IntelliJ MCP server on the IDE's built-in server port 63342)
+      - "host.docker.internal:63342"
+      - "gateway.docker.internal:63342"
+      # IntelliJ MCP stream endpoint (the idea extension connects here)
+      - "host.docker.internal:64342"
+      # local LLM server (mlx-lm / LM Studio style) on the host
+      - "host.docker.internal:10000"
+      # LLM provider endpoints (requesty router used by this host's pi config)
+      - "router.eu.requesty.ai:443"
+      - "api.requesty.ai:443"
+      - "router.requesty.ai:443"
+
+environment:
+  variables:
+    IS_SANDBOX: "1"
+    # No Wayland/X in the sandbox — route clipboard copies to the host terminal
+    # via OSC 52 instead of wl-copy/xclip
+    PI_CLIPBOARD_OSC52: "1"
+    # IDE runs on the host, not inside the sandbox — point the idea
+    # extension at the host's IntelliJ MCP endpoint
+    IDEA_MCP_BASE_URL: "http://host.docker.internal:64342"
+
+setup:
+  install:
+    # NB: this image's apt sources point at ports.ubuntu.com, which the sandbox
+    # proxy cannot reach upstream (502) — rewrite them to archive.ubuntu.com first
+    - command: sed -i 's|ports.ubuntu.com/ubuntu-ports|archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/*.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openjdk-21-jdk-headless maven unzip curl fd-find && ln -sf /usr/bin/fdfind /usr/local/bin/fd
+      user: "root"
+      description: Install JDK, Maven, fd (quarkus dev downloads it from github otherwise, which the proxy cannot reach), and download tools
+    # Launcher mimics the official jbang script's exec handoff: jbang.jar exits
+    # 255 with the real java command on stdout, which must be eval-exec'd so the
+    # child's stdout stays clean (required for MCP-over-stdio consumers)
+    - command: sh -c 'mkdir -p /opt/jbang/bin && curl -sL https://repo1.maven.org/maven2/dev/jbang/jbang.bin/0.143.0/jbang.bin-0.143.0-all.jar -o /opt/jbang/bin/jbang.jar && echo "IyEvYmluL2Jhc2gKZXhwb3J0IEpCQU5HX1JVTlRJTUVfU0hFTEw9YmFzaAppZiBbIC10IDAgXTsgdGhlbiBleHBvcnQgSkJBTkdfU1RESU5fTk9UVFk9ZmFsc2U7IGVsc2UgZXhwb3J0IEpCQU5HX1NURElOX05PVFRZPXRydWU7IGZpCm91dHB1dD0kKENMSUNPTE9SX0ZPUkNFPTEgamF2YSAtamFyIC9vcHQvamJhbmcvYmluL2piYW5nLmphciAiJEAiKQplcnI9JD8KaWYgWyAkZXJyIC1lcSAyNTUgXTsgdGhlbiBldmFsICJleGVjICRvdXRwdXQiOyBlbGlmIFsgLW4gIiRvdXRwdXQiIF07IHRoZW4gZWNobyAiJG91dHB1dCI7IGV4aXQgJGVycjsgZWxzZSBleGl0ICRlcnI7IGZpCg==" | base64 -d > /usr/local/bin/jbang && chmod +x /usr/local/bin/jbang'
+      user: "root"
+      description: Install Jbang 0.143.0 from the Maven Central binary distribution with a proper exec-handoff launcher
+    - command: npm install --global @earendil-works/pi-coding-agent
+      user: "root"
+      description: Install the pi coding agent CLI
+  startup:
+    - command: ["sh", "-c", "mkdir -p /home/agent/.pi/agent && chown -R agent:agent /home/agent/.pi"]
+      user: "root"
+      description: Ensure pi's config directory exists and is writable
