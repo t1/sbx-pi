@@ -10,5 +10,6 @@
     "+builtin:mcp",
     "+builtin:tool-search"
   ],
-  "enableInstallTelemetry": false
+  "enableInstallTelemetry": false,
+  "radiusIntroShown": true
 }
