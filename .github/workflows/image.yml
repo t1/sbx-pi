@@ -86,6 +86,8 @@ jobs:
         run: |
           set -e
           mkdir -p /tmp/pihome/.pi/agent
+          # the image runs as non-root 'agent'; make the mounted HOME writable
+          chmod -R a+rwX /tmp/pihome
           cat > /tmp/pihome/.pi/agent/models.json <<'JSON'
           {
             "providers": {
