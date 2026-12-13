@@ -19,7 +19,7 @@ RUN curl -sL -o /etc/yum.repos.d/gh-cli.repo https://cli.github.com/packages/rpm
  && dnf install -y gh \
  && dnf clean all
 
-# Base toolchain: node/npm (runs pi), git, java 21 + maven, and the usual CLI tools
+# Base toolchain: node/npm (runs pi), git, java 25 JDK + maven, and the usual CLI tools
 # ripgrep/fd/etc. are installed explicitly: tools like quarkus dev and pi
 # download these binaries from github at runtime when they're missing, and the
 # sandbox proxy cannot reach github release assets.
@@ -42,7 +42,7 @@ RUN dnf install -y --setopt=install_weak_deps=False \
       openssh-clients fd-find ripgrep less lsof psmisc rsync bubblewrap bind-utils \
       procps-ng iproute iputils findutils tar gzip xz \
       gcc-c++ make \
-      java-25-openjdk-headless maven \
+      java-25-openjdk-headless java-25-openjdk-devel maven \
  && dnf clean all
 
 # jbang (latest release from Maven Central) with an exec-handoff launcher:
