@@ -15,11 +15,11 @@ on:
     # Negative list: run on any relevant change (Dockerfile, spec.yaml, files/,
     # scripts/, this workflow, ...) but skip docs-only commits. schedule and
     # workflow_dispatch ignore path filters and always run.
-    paths-ignore: ["README.md", ".gitignore"]
+    paths-ignore: ["README.md", "AGENTS.md", ".gitignore"]
   # Run on PRs too, so Renovate's automerge only merges green builds.
   pull_request:
     branches: [main]
-    paths-ignore: ["README.md", ".gitignore"]
+    paths-ignore: ["README.md", "AGENTS.md", ".gitignore"]
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch:

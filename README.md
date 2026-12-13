@@ -36,7 +36,7 @@ sbx-pi --name myproj
 sbx-pi -- --help
 
 # advanced: non-interactive: create detached, then exec commands inside
-sbx-pi -d --name myproj .
+sbx-pi --detach --name myproj .
 sbx exec -e REQUESTY_API_KEY myproj pi --list-models
 ```
 
@@ -75,3 +75,21 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
 - `renovate.json` — bumps the GitHub Action pins and `NODE_VERSION` weekly.
 - `files/` — pi `settings.json` seeded into sandboxes at creation.
 - Validate the kit after changing it: `sbx kit validate . --offline` (from the repo directory)
+
+Maintainer gotchas (mostly CI/Docker):
+
+- nodejs.org names x86_64 `x64`, Docker's `TARGETARCH` is `amd64` — map with
+  `sed 's/^amd64$/x64/'` (`${var/…/…}` is not dash-safe). Fedora's base image
+  has no `xz`: use the node `.tar.gz` + `tar -xzf`.
+- Trivy moved to GHCR: `ghcr.io/aquasecurity/trivy:latest` (Docker Hub repo is
+  gone). `--ignorefile .trivyignore` needs the repo mounted into the scanner
+  container (`-v "$PWD:/work" -w /work`).
+- The image sets `ENTRYPOINT ["pi"]` so `docker run <image> --list-models` works;
+  CI's smoke-test HOME must be world-writable (`chmod -R a+rwX`) because the
+  image runs as non-root `agent`.
+- pi smoke-test contract: model ref `provider/model`, and the stub LLM must
+  answer SSE (`text/event-stream` chunks + `[DONE]`), plain JSON fails with
+  "Stream ended without finish_reason".
+- Renovate: `regex` is not a valid `matchManagers` value — scope regex rules
+  with `matchFileNames`. `paths`/`paths-ignore` are mutually exclusive, and
+  `schedule`/`workflow_dispatch` ignore path filters.
