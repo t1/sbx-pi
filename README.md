@@ -1,122 +1,77 @@
 # sbx-pi
 
 Runs the [pi coding agent](https://github.com/badlogic/pi-mono) inside a
-[Docker Sandbox](https://docs.docker.com/ai/sandboxes/) (`sbx`), so pi works
-on your project files without touching the host directly.
+[Docker Sandbox](https://docs.docker.com/ai/sandboxes/) (`sbx`) — preconfigured
+with the [tdder](https://github.com/t1/tdder) skill set and your
+[Requesty](https://requesty.ai) provider (via the bind-mounted host
+`models.json`). Everything — Node, pi, JDK, Maven, jbang, Docker CLI, pi
+packages — is baked into a custom image, so sandbox creation installs nothing
+and pi starts fast with zero startup network chatter.
 
-## Layout
+## Quick start
 
-- `spec.yaml` — the sandbox kit (schemaVersion 2, `kind: sandbox`). It declares
-  the prebuilt image, the `pi` entrypoint, and allowed network hosts. No install
-  steps: the image is prebaked.
-- `Dockerfile` — builds the sandbox image (Fedora base; node/pi, JDK 25, Maven,
-  fd, jbang, Docker CLI, gh all preinstalled, unpinned).
-- `.github/workflows/image.yml` — CI: builds the image, generates an SBOM (syft),
-  scans it (Trivy, fails on CRITICAL/HIGH), and smoke-tests pi against a stub
-  model that answers "ho". Nothing is pushed; images are built and loaded
-  locally (see below).
-- `scripts/build.sh` — builds the image and loads it into the sbx VM store.
-- `renovate.json` — Renovate for CI hygiene only: bumps the GitHub Action pins
-  in `.github/workflows/image.yml` (Trivy stays on `:latest` — its CVE DB is
-  downloaded fresh at every scan anyway, and the image's own contents float
-  via the weekly CI rebuild.)
-- `files/` — pi config seeded into sandboxes at creation.
-- This README.
+Prerequisites: `sbx` CLI, Docker Desktop (running), and a valid host pi
+config at `~/.pi/agent/models.json` (at least one provider — it's bind-mounted
+into every sandbox, so a missing or broken file fails the run).
 
-## Setup
-
-Validate the kit any time:
+Assuming you're in the repo directory (the alias below bakes in `$PWD` at
+definition time):
 
 ```sh
-sbx kit validate /Users/rdohna/workspace/tools/sbx-pi --offline
-```
+# 1. Build the image and load it into the sbx VM image store (once, and
+#    again after changing the Dockerfile)
+./scripts/build.sh
 
-`pi` is not a built-in sbx agent, so there is no `kit.shortcuts.pi` setting —
-reference the kit by its absolute path (local kits are allowed by default via
-`kit.allowLocalKits`). A shell alias keeps it short:
+# 2. Short alias (bind-mounts your host pi models config read-only, passes
+#    the API key from your shell env)
+alias sbx-pi="sbx run $PWD . ~/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro -e REQUESTY_API_KEY"
 
-```sh
-alias sbx-pi='sbx run /Users/rdohna/workspace/tools/sbx-pi'
-```
+# 3. Run it
+sbx-pi
 
-## Usage
+# advanced: pass args to sbx, e.g. to name the sandbox (default derives from the current dir)
+sbx-pi --name myproj
 
-```sh
-# interactive session, current directory mounted as the workspace
-sbx run /Users/rdohna/workspace/tools/sbx-pi . -e REQUESTY_API_KEY
+# advanced: pass args through to pi, e.g. help
+sbx-pi -- --help
 
-# named sandbox on a specific project
-sbx run --name myproj /Users/rdohna/workspace/tools/sbx-pi /path/to/project -e REQUESTY_API_KEY
-
-# pass args through to pi
-sbx run /Users/rdohna/workspace/tools/sbx-pi -- --help
-
-# non-interactive: create detached, then exec commands inside
-sbx run -d --name myproj /Users/rdohna/workspace/tools/sbx-pi /path/to/project
+# advanced: non-interactive: create detached, then exec commands inside
+sbx-pi -d --name myproj .
 sbx exec -e REQUESTY_API_KEY myproj pi --list-models
 ```
 
-Or alias it (run from any project directory):
+## Configuration
 
-```sh
-alias sbx-pi='sbx run /Users/rdohna/workspace/tools/sbx-pi . -e REQUESTY_API_KEY'
-```
+- **`models.json`** — your host pi config is bind-mounted read-only into every sandbox, so providers and API keys stay
+  on the host; host edits apply on the next sandbox start. Pass the key per run: `-e REQUESTY_API_KEY`. Verify inside a
+  sandbox: `sbx exec -e REQUESTY_API_KEY <sandbox> pi --list-models`
+- **`settings.json`** — baked into sandboxes via `files/`, with the same packages as the host pi minus nono-specific
+  ones (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`, builtins `mcp`, `tool-search`). After editing it,
+  recreate the sandbox (`sbx rm --force <name>`) to pick up changes.
+- **Network** — if your pi config uses a different provider, add its hostname to `permissions.network.allow` in
+  `spec.yaml`.
 
-The host workspace is mounted at the same absolute path inside the sandbox.
+## Why it's built this way
 
-## Extensions & packages
+- **No package installs at sandbox creation** — the Fedora-based image (`Dockerfile`) has everything preinstalled, so
+  creating a sandbox is fast and generates no OS package-mirror traffic.
+- **Local-only image flow** — `scripts/build.sh` loads the image straight into the sbx VM image store via the sandboxd
+  socket; nothing is pushed to any registry (`spec.yaml` references `127.0.0.1:5411/sbx-pi:local`).
+- **Nothing pinned** — the build floats (`fedora:latest`, latest official Node tarball, latest jbang, unpinned pi
+  packages) and sandboxes run pi with `PI_OFFLINE=1`, using exactly the baked packages. Freshness comes from rebuilding;
+  only CI action pins and `NODE_VERSION` are versioned (Renovate).
+- **CI as the safety gate** — `.github/workflows/image.yml` builds the image on every relevant push and weekly,
+  generates an SBOM, scans with Trivy (fails on CRITICAL; HIGH findings are uploaded as an artifact), and smoke-tests pi
+  against a stub LLM — so a breaking upstream release is caught there before you rebuild locally. Running sandboxes are
+  never affected; only newly created ones use a new image.
 
-`files/home/.pi/agent/settings.json` loads the same packages as the host pi,
-minus the nono-specific ones:
+## Hacking on the kit
 
-- `git:github.com/t1/tdder` — installed on first start (needs `github.com` egress)
-- `npm:pi-requesty-discover`
-- builtin extensions: `mcp`, `tool-search`
-
-## Credentials / model provider
-
-pi's config is seeded into the sandbox via `files/home/.pi/agent/`:
-
-- `models.json` — a `requesty-export` provider pointing at
-  `https://router.eu.requesty.ai/v1` with `apiKey: "${REQUESTY_API_KEY}"`,
-  pre-seeded with the `mistral/mistral-large-4` and `tensorx/glm-5.3` models
-- `settings.json` — default provider/model plus the `npm:pi-requesty-discover`
-  package, so the full catalog can be refreshed in-session with the
-  `/requesty-discover` slash command
-
-Pass the key per run from your shell env (never bake it into the kit or image):
-
-```sh
-sbx run /Users/rdohna/workspace/tools/sbx-pi -e REQUESTY_API_KEY
-```
-
-`-e KEY` (bare) takes the value from your current environment. Verify inside a
-sandbox with:
-
-```sh
-sbx exec -e REQUESTY_API_KEY <sandbox> pi --list-models
-```
-
-If your pi config uses a different provider, add its hostname to
-`permissions.network.allow` in `spec.yaml`.
-
-Note: config files are baked in at sandbox creation — after editing `files/`,
-recreate the sandbox (`sbx rm --force <name>`) to pick up the changes.
-
-## Image & updates (local-only, no registry push)
-
-`spec.yaml` references `127.0.0.1:5411/sbx-pi:local`. After changing the
-`Dockerfile` or `files/`, build and load in one step — no push anywhere:
-
-```sh
-./scripts/build.sh   # docker build + load into the sbx VM image store
-```
-
-Nothing is pinned anywhere in the repo: the image build bakes whatever is
-latest (floating `fedora:latest`, official Node tarball, JDK 25, jbang,
-unpinned pi packages), and sandboxes run pi with `PI_OFFLINE=1`, so they use
-exactly the baked packages with zero startup update checks. Freshness comes
-from rebuilding: CI builds + scans (Trivy) + smoke-tests on every push and on
-a weekly schedule, so a breaking upstream release is caught there before you
-rebuild locally. Running sandboxes are never affected — only newly created
-ones use the new image.
+- `spec.yaml` — the sandbox kit (schemaVersion 2): image, `pi` entrypoint, network allow list, env (`PI_OFFLINE=1`, …),
+  no install steps.
+- `Dockerfile` — the prebaked image.
+- `scripts/build.sh` — `docker build` + load into the VM image store.
+- `.github/workflows/image.yml` — CI (see above).
+- `renovate.json` — bumps the GitHub Action pins and `NODE_VERSION` weekly.
+- `files/` — pi `settings.json` seeded into sandboxes at creation.
+- Validate the kit after changing it: `sbx kit validate . --offline` (from the repo directory)

@@ -54,12 +54,32 @@ jobs:
           artifact-name: sbom.spdx.json
           output-file: sbom.spdx.json
 
-      - name: Trivy scan (fail on CRITICAL/HIGH)
+      - name: Trivy scan (fail on CRITICAL, report HIGH)
         run: |
+          # Full findings (CRITICAL+HIGH) as JSON, always written before the
+          # gate runs, so the artifact exists even when the build fails.
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" -w /work \
+            ghcr.io/aquasecurity/trivy:latest image \
+            --severity CRITICAL,HIGH \
+            --format json --output trivy-findings.json \
+            --ignorefile .trivyignore ${{ env.IMAGE }}
+          # Gate on CRITICAL only; HIGH findings don't fail the build — with a
+          # floating base image they'd be constant whack-a-mole.
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             ghcr.io/aquasecurity/trivy:latest image \
-            --severity CRITICAL,HIGH --exit-code 1 ${{ env.IMAGE }}
+            --severity CRITICAL --exit-code 1 \
+            --ignorefile .trivyignore ${{ env.IMAGE }}
+
+      - name: Upload Trivy findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-findings.json
+          path: trivy-findings.json
+          if-no-files-found: warn
 
       - name: Smoke test — boot pi with a stub model that answers "ho"
         run: |
