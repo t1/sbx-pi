@@ -84,9 +84,11 @@ Maintainer gotchas (mostly CI/Docker):
 - Trivy moved to GHCR: `ghcr.io/aquasecurity/trivy:latest` (Docker Hub repo is
   gone). `--ignorefile .trivyignore` needs the repo mounted into the scanner
   container (`-v "$PWD:/work" -w /work`).
-- The image sets `ENTRYPOINT ["pi"]` so `docker run <image> --list-models` works;
-  CI's smoke-test HOME must be world-writable (`chmod -R a+rwX`) because the
-  image runs as non-root `agent`.
+- Do NOT set `ENTRYPOINT ["pi"]` on the image: the kit's `spec.yaml` entrypoint
+  must run as PID 1 directly — with an image entrypoint, sbx's tty proxy
+  SIGKILLs the agent (exit 137) on a bare-Ctrl (NUL) keypress. CI invokes pi
+  explicitly (`docker run <image> pi …`). Smoke-test HOME must be
+  world-writable (`chmod -R a+rwX`) because the image runs as non-root `agent`.
 - pi smoke-test contract: model ref `provider/model`, and the stub LLM must
   answer SSE (`text/event-stream` chunks + `[DONE]`), plain JSON fails with
   "Stream ended without finish_reason".

@@ -130,12 +130,12 @@ jobs:
             -e HOME=/tmp/pihome \
             --add-host=host.docker.internal:host-gateway \
             -v /tmp/pihome:/tmp/pihome \
-            ${{ env.IMAGE }} --list-models
+            ${{ env.IMAGE }} pi --list-models
 
           out=$(docker run --rm \
             -e HOME=/tmp/pihome \
             --add-host=host.docker.internal:host-gateway \
             -v /tmp/pihome:/tmp/pihome \
-            ${{ env.IMAGE }} --print --mode json --model fake/ho-bot "hi")
+            ${{ env.IMAGE }} pi --print --mode json --model fake/ho-bot "hi")
           echo "$out"
           echo "$out" | grep -q '"ho"' || { echo "smoke test failed: stub model did not answer"; exit 1; }
