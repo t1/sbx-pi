@@ -69,6 +69,7 @@ jobs:
           # floating base image they'd be constant whack-a-mole.
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" -w /work \
             ghcr.io/aquasecurity/trivy:latest image \
             --severity CRITICAL --exit-code 1 \
             --ignorefile .trivyignore ${{ env.IMAGE }}
