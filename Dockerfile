@@ -82,3 +82,7 @@ WORKDIR /home/agent
 # copies with no update checks. Freshness comes from rebuilding the image.
 RUN pi install git:github.com/t1/tdder \
  && pi install npm:pi-requesty-discover
+
+# Matches spec.yaml's entrypoint, so the image also runs pi directly
+# (e.g. CI smoke test: docker run IMAGE --list-models)
+ENTRYPOINT ["pi"]
