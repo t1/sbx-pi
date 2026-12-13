@@ -1,15 +1,30 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "enabledManagers": ["dockerfile"],
-  "dockerfile": {
-    "pinDigests": true
-  },
+  "enabledManagers": ["github-actions"],
+  "regexManagers": [
+    {
+      "description": "Official Node.js version installed in the Dockerfile",
+      "fileMatch": ["^Dockerfile$"],
+      "matchStrings": ["NODE_VERSION=(?<currentValue>[^\\s]+)"],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version",
+      "versioningTemplate": "semver"
+    }
+  ],
   "packageRules": [
     {
-      "description": "Base image updates arrive as weekly PRs; CI rebuilds, scans and smoke-tests before merge.",
-      "matchManagers": ["dockerfile"],
-      "schedule": ["before 6am on monday"]
+      "matchManagers": ["github-actions"],
+      "schedule": ["before 6am on monday"],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "NODE_VERSION regex rule in the Dockerfile",
+      "matchFileNames": ["^Dockerfile$"],
+      "schedule": ["before 6am on monday"],
+      "automerge": true,
+      "automergeType": "pr"
     }
   ]
 }

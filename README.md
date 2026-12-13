@@ -15,9 +15,11 @@ on your project files without touching the host directly.
   scans it (Trivy, fails on CRITICAL/HIGH), and smoke-tests pi against a stub
   model that answers "ho". Nothing is pushed; images are built and loaded
   locally (see below).
-- `renovate.json` — Renovate config: the single update mechanism. It bumps the
-  `FROM` base tag/digest in the Dockerfile via weekly PRs; CI then rebuilds,
-  scans and smoke-tests before merge.
+- `scripts/build.sh` — builds the image and loads it into the sbx VM store.
+- `renovate.json` — Renovate for CI hygiene only: bumps the GitHub Action pins
+  in `.github/workflows/image.yml` (Trivy stays on `:latest` — its CVE DB is
+  downloaded fresh at every scan anyway, and the image's own contents float
+  via the weekly CI rebuild.)
 - `files/` — pi config seeded into sandboxes at creation.
 - This README.
 
@@ -104,20 +106,17 @@ recreate the sandbox (`sbx rm --force <name>`) to pick up the changes.
 ## Image & updates (local-only, no registry push)
 
 `spec.yaml` references `127.0.0.1:5411/sbx-pi:local`. After changing the
-`Dockerfile`, build on the host (Docker Desktop) and load the image into the
-sbx VM's image store through the sandboxd socket — no push anywhere:
+`Dockerfile` or `files/`, build and load in one step — no push anywhere:
 
 ```sh
-docker build -t 127.0.0.1:5411/sbx-pi:local /Users/rdohna/workspace/tools/sbx-pi
-SOCK=$(sbx daemon status | awk -F': ' '/Socket/{print $2}')
-docker save 127.0.0.1:5411/sbx-pi:local \
-  | curl --unix-socket "$SOCK" -X POST -H "Content-Type: application/x-tar" \
-      --data-binary @- "http://localhost/docker/images/load"
+./scripts/build.sh   # docker build + load into the sbx VM image store
 ```
 
-CI still builds + scans (Trivy) + smoke-tests on every push and weekly, so a
-broken Dockerfile is caught even though nothing is published. Renovate opens
-weekly PRs bumping the `FROM fedora:latest` tag/digest; merge them, rebuild
-locally as above. Nothing is pinned in the repo on purpose: updates flow
-exclusively through Renovate PRs, and running sandboxes are never affected
-(only newly created sandboxes use the new image).
+Nothing is pinned anywhere in the repo: the image build bakes whatever is
+latest (floating `fedora:latest`, official Node tarball, JDK 25, jbang,
+unpinned pi packages), and sandboxes run pi with `PI_OFFLINE=1`, so they use
+exactly the baked packages with zero startup update checks. Freshness comes
+from rebuilding: CI builds + scans (Trivy) + smoke-tests on every push and on
+a weekly schedule, so a breaking upstream release is caught there before you
+rebuild locally. Running sandboxes are never affected — only newly created
+ones use the new image.

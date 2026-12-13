@@ -53,6 +53,9 @@ environment:
     # IDE runs on the host, not inside the sandbox — point the idea
     # extension at the host's IntelliJ MCP endpoint
     IDEA_MCP_BASE_URL: "http://host.docker.internal:64342"
+    # Use exactly the packages baked into the image: no startup update checks
+    # against github/npm (model API calls are unaffected)
+    PI_OFFLINE: "1"
 
 setup:
   startup:

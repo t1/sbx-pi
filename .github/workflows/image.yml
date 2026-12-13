@@ -12,7 +12,14 @@ name: image
 on:
   push:
     branches: [main]
-    paths: ["Dockerfile", "spec.yaml", "renovate.json", ".github/workflows/image.yml"]
+    # Negative list: run on any relevant change (Dockerfile, spec.yaml, files/,
+    # scripts/, this workflow, ...) but skip docs-only commits. schedule and
+    # workflow_dispatch ignore path filters and always run.
+    paths-ignore: ["README.md", ".gitignore"]
+  # Run on PRs too, so Renovate's automerge only merges green builds.
+  pull_request:
+    branches: [main]
+    paths-ignore: ["README.md", ".gitignore"]
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch:

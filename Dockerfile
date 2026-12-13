@@ -74,9 +74,9 @@ RUN useradd -m -u 1000 -s /bin/bash agent \
 USER agent
 WORKDIR /home/agent
 
-# Pre-install the pi packages declared in files/home/.pi/agent/settings.json so
-# sandbox startup doesn't have to. (Unpinned sources still get *checked* for
-# updates on each pi start — that's inherent to not pinning — but nothing is
-# downloaded/installed unless something actually changed.)
+# Pre-install the pi packages declared in files/home/.pi/agent/settings.json.
+# They are UNPINNED: the image build bakes whatever is latest, and the sandbox
+# runs pi with PI_OFFLINE=1 (see spec.yaml), so startup uses exactly the baked
+# copies with no update checks. Freshness comes from rebuilding the image.
 RUN pi install git:github.com/t1/tdder \
  && pi install npm:pi-requesty-discover
