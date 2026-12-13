@@ -1,0 +1,109 @@
+name: image
+
+# Local-only for now: CI builds the image from ./Dockerfile, generates an SBOM,
+# scans it (Trivy), and smoke-tests pi against a stub LLM. Nothing is pushed
+# anywhere — to use the image, build and load it locally (see README):
+#   docker build -t 127.0.0.1:5411/sbx-pi:local .
+#   docker save 127.0.0.1:5411/sbx-pi:local | curl --unix-socket "$SOCK" -X POST \
+#     -H "Content-Type: application/x-tar" --data-binary @- \
+#     "http://localhost/docker/images/load"
+# (SOCK = the sandboxd socket; `sbx daemon status` shows its path.)
+
+on:
+  push:
+    branches: [main]
+    paths: ["Dockerfile", "spec.yaml", "renovate.json", ".github/workflows/image.yml"]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: sbx-pi:ci
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # SBOM of the exact image that will be pushed.
+      - uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.IMAGE }}
+          artifact-name: sbom.spdx.json
+          output-file: sbom.spdx.json
+
+      - name: Trivy scan (fail on CRITICAL/HIGH)
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasecurity/trivy:latest image \
+            --severity CRITICAL,HIGH --exit-code 1 ${{ env.IMAGE }}
+
+      - name: Smoke test — boot pi with a stub model that answers "ho"
+        run: |
+          set -e
+          mkdir -p /tmp/pihome/.pi/agent
+          cat > /tmp/pihome/.pi/agent/models.json <<'JSON'
+          {
+            "providers": {
+              "fake": {
+                "baseUrl": "http://host.docker.internal:8787/v1",
+                "api": "openai-completions",
+                "apiKey": "dummy",
+                "models": [{ "id": "ho-bot" }]
+              }
+            }
+          }
+          JSON
+
+          # Minimal OpenAI-compatible stub: every chat completion gets "ho".
+          cat > /tmp/stub.py <<'PY'
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          import json
+          class H(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = json.dumps({
+                      "id": "cmpl-stub", "object": "chat.completion", "created": 0,
+                      "model": "ho-bot",
+                      "choices": [{"index": 0, "message": {"role": "assistant", "content": "ho"}, "finish_reason": "stop"}],
+                      "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                  }).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def log_message(self, *a): pass
+          HTTPServer(("0.0.0.0", 8787), H).serve_forever()
+          PY
+          python3 /tmp/stub.py &
+          sleep 1
+
+          docker run --rm \
+            -e HOME=/tmp/pihome \
+            --add-host=host.docker.internal:host-gateway \
+            -v /tmp/pihome:/tmp/pihome \
+            ${{ env.IMAGE }} --list-models
+
+          out=$(docker run --rm \
+            -e HOME=/tmp/pihome \
+            --add-host=host.docker.internal:host-gateway \
+            -v /tmp/pihome:/tmp/pihome \
+            ${{ env.IMAGE }} --print --mode json --model fake:ho-bot "hi")
+          echo "$out"
+          echo "$out" | grep -q '"ho"' || { echo "smoke test failed: stub model did not answer"; exit 1; }

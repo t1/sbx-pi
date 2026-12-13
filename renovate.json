@@ -1,0 +1,15 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["dockerfile"],
+  "dockerfile": {
+    "pinDigests": true
+  },
+  "packageRules": [
+    {
+      "description": "Base image updates arrive as weekly PRs; CI rebuilds, scans and smoke-tests before merge.",
+      "matchManagers": ["dockerfile"],
+      "schedule": ["before 6am on monday"]
+    }
+  ]
+}

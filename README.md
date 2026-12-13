@@ -7,7 +7,18 @@ on your project files without touching the host directly.
 ## Layout
 
 - `spec.yaml` — the sandbox kit (schemaVersion 2, `kind: sandbox`). It declares
-  the base image, the `pi` entrypoint, allowed network hosts, and install steps.
+  the prebuilt image, the `pi` entrypoint, and allowed network hosts. No install
+  steps: the image is prebaked.
+- `Dockerfile` — builds the sandbox image (Fedora base; node/pi, JDK 25, Maven,
+  fd, jbang, Docker CLI, gh all preinstalled, unpinned).
+- `.github/workflows/image.yml` — CI: builds the image, generates an SBOM (syft),
+  scans it (Trivy, fails on CRITICAL/HIGH), and smoke-tests pi against a stub
+  model that answers "ho". Nothing is pushed; images are built and loaded
+  locally (see below).
+- `renovate.json` — Renovate config: the single update mechanism. It bumps the
+  `FROM` base tag/digest in the Dockerfile via weekly PRs; CI then rebuilds,
+  scans and smoke-tests before merge.
+- `files/` — pi config seeded into sandboxes at creation.
 - This README.
 
 ## Setup
@@ -89,3 +100,24 @@ If your pi config uses a different provider, add its hostname to
 
 Note: config files are baked in at sandbox creation — after editing `files/`,
 recreate the sandbox (`sbx rm --force <name>`) to pick up the changes.
+
+## Image & updates (local-only, no registry push)
+
+`spec.yaml` references `127.0.0.1:5411/sbx-pi:local`. After changing the
+`Dockerfile`, build on the host (Docker Desktop) and load the image into the
+sbx VM's image store through the sandboxd socket — no push anywhere:
+
+```sh
+docker build -t 127.0.0.1:5411/sbx-pi:local /Users/rdohna/workspace/tools/sbx-pi
+SOCK=$(sbx daemon status | awk -F': ' '/Socket/{print $2}')
+docker save 127.0.0.1:5411/sbx-pi:local \
+  | curl --unix-socket "$SOCK" -X POST -H "Content-Type: application/x-tar" \
+      --data-binary @- "http://localhost/docker/images/load"
+```
+
+CI still builds + scans (Trivy) + smoke-tests on every push and weekly, so a
+broken Dockerfile is caught even though nothing is published. Renovate opens
+weekly PRs bumping the `FROM fedora:latest` tag/digest; merge them, rebuild
+locally as above. Nothing is pinned in the repo on purpose: updates flow
+exclusively through Renovate PRs, and running sandboxes are never affected
+(only newly created sandboxes use the new image).

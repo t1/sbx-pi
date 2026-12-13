@@ -1,5 +1,10 @@
 # Sandbox kit that runs the pi coding agent (https://github.com/badlogic/pi-mono)
 # inside a Docker Sandbox via `sbx run pi`.
+#
+# The image is prebaked from ./Dockerfile by CI (.github/workflows/image.yml)
+# and pushed to GHCR. It already contains node/pi, JDK 21, Maven, fd, jbang
+# and the Docker CLI, so sandbox creation performs NO package installation
+# and needs no OS package mirrors (no archive.ubuntu.com traffic).
 schemaVersion: "2"
 kind: sandbox
 name: pi
@@ -7,32 +12,24 @@ version: "1.0.0"
 description: Pi coding agent in an isolated Docker sandbox
 
 sandbox:
-  # Base image ships Node.js (pi is a Node.js CLI); the -docker flavor also
-  # includes the Docker CLI so Testcontainers/dev services can reach the
-  # host's Docker daemon. Swap for another docker/sandbox-templates:* tag
-  # if you need a different toolchain.
-  image: "docker/sandbox-templates:claude-code-docker"
+  # Locally built image, pushed to the sbx kit registry (no external push).
+  # Build & push after changing the Dockerfile:
+  #   docker build -t 127.0.0.1:5411/sbx-pi:local .
+  #   docker push 127.0.0.1:5411/sbx-pi:local
+  image: "127.0.0.1:5411/sbx-pi:local"
   entrypoint: [pi]
 
 permissions:
   network:
     allow:
-      # npm registry for the install step
+      # npm registry + github for pi's startup package sync
+      # (git:github.com/t1/tdder, npm:pi-requesty-discover)
       - "registry.npmjs.org:443"
-      # ubuntu archive for apt (jdk, maven, unzip, curl) — this image's apt
-      # sources point at ports.ubuntu.com, so that one is required
-      - "archive.ubuntu.com:80"
-      - "archive.ubuntu.com:443"
-      - "security.ubuntu.com:80"
-      - "security.ubuntu.com:443"
-      - "ports.ubuntu.com:80"
-      - "ports.ubuntu.com:443"
-      # github for pi's git: package (git:github.com/t1/tdder)
       - "github.com:443"
       - "codeload.github.com:443"
       - "api.github.com:443"
-      # maven central for the jbang binary distribution (github release
-      # assets are unreachable through the sandbox proxy)
+      - "t1.github.io:443"
+      # maven central for project dependency downloads (mvn) at runtime
       - "repo1.maven.org:443"
       # host gateway so the sandbox can reach host-local services (e.g. the
       # IntelliJ MCP server on the IDE's built-in server port 63342)
@@ -58,21 +55,6 @@ environment:
     IDEA_MCP_BASE_URL: "http://host.docker.internal:64342"
 
 setup:
-  install:
-    # NB: this image's apt sources point at ports.ubuntu.com, which the sandbox
-    # proxy cannot reach upstream (502) — rewrite them to archive.ubuntu.com first
-    - command: sed -i 's|ports.ubuntu.com/ubuntu-ports|archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/*.sources && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openjdk-21-jdk-headless maven unzip curl fd-find && ln -sf /usr/bin/fdfind /usr/local/bin/fd
-      user: "root"
-      description: Install JDK, Maven, fd (quarkus dev downloads it from github otherwise, which the proxy cannot reach), and download tools
-    # Launcher mimics the official jbang script's exec handoff: jbang.jar exits
-    # 255 with the real java command on stdout, which must be eval-exec'd so the
-    # child's stdout stays clean (required for MCP-over-stdio consumers)
-    - command: sh -c 'mkdir -p /opt/jbang/bin && curl -sL https://repo1.maven.org/maven2/dev/jbang/jbang.bin/0.143.0/jbang.bin-0.143.0-all.jar -o /opt/jbang/bin/jbang.jar && echo "IyEvYmluL2Jhc2gKZXhwb3J0IEpCQU5HX1JVTlRJTUVfU0hFTEw9YmFzaAppZiBbIC10IDAgXTsgdGhlbiBleHBvcnQgSkJBTkdfU1RESU5fTk9UVFk9ZmFsc2U7IGVsc2UgZXhwb3J0IEpCQU5HX1NURElOX05PVFRZPXRydWU7IGZpCm91dHB1dD0kKENMSUNPTE9SX0ZPUkNFPTEgamF2YSAtamFyIC9vcHQvamJhbmcvYmluL2piYW5nLmphciAiJEAiKQplcnI9JD8KaWYgWyAkZXJyIC1lcSAyNTUgXTsgdGhlbiBldmFsICJleGVjICRvdXRwdXQiOyBlbGlmIFsgLW4gIiRvdXRwdXQiIF07IHRoZW4gZWNobyAiJG91dHB1dCI7IGV4aXQgJGVycjsgZWxzZSBleGl0ICRlcnI7IGZpCg==" | base64 -d > /usr/local/bin/jbang && chmod +x /usr/local/bin/jbang'
-      user: "root"
-      description: Install Jbang 0.143.0 from the Maven Central binary distribution with a proper exec-handoff launcher
-    - command: npm install --global @earendil-works/pi-coding-agent
-      user: "root"
-      description: Install the pi coding agent CLI
   startup:
     - command: ["sh", "-c", "mkdir -p /home/agent/.pi/agent && chown -R agent:agent /home/agent/.pi"]
       user: "root"
