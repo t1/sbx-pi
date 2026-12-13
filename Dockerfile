@@ -29,10 +29,12 @@ RUN curl -sL -o /etc/yum.repos.d/gh-cli.repo https://cli.github.com/packages/rpm
 # clean. Matches the host's node major.
 ARG TARGETARCH
 ARG NODE_VERSION=v24.22.3
-RUN curl -sL -o /tmp/node.tar.xz \
-      "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-${TARGETARCH}.tar.xz" \
- && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
- && rm /tmp/node.tar.xz \
+# nodejs.org calls x86_64 "x64"; Docker's TARGETARCH is "amd64"
+RUN NODE_ARCH=$(echo "$TARGETARCH" | sed 's/^amd64$/x64/') \
+ && curl -sL -o /tmp/node.tar.gz \
+      "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-${NODE_ARCH}.tar.gz" \
+ && tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1 \
+ && rm /tmp/node.tar.gz \
  && node --version
 
 RUN dnf install -y --setopt=install_weak_deps=False \
