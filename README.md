@@ -14,17 +14,21 @@ Prerequisites: `sbx` CLI, Docker Desktop (running), and a valid host pi
 config at `~/.pi/agent/models.json` (at least one provider — it's bind-mounted
 into every sandbox, so a missing or broken file fails the run).
 
-Assuming you're in the repo directory (the alias below bakes in `$PWD` at
-definition time):
+Run from the workspace directory you want the sandbox to open (the kit itself
+is resolved relative to the script, so you can invoke it from anywhere):
 
 ```sh
 # 1. Build the image and load it into the sbx VM image store (once, and
 #    again after changing the Dockerfile)
 ./scripts/build.sh
 
-# 2. Short alias (bind-mounts your host pi models config read-only, passes
-#    the API key from your shell env)
-alias sbx-pi="sbx run $PWD . ~/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro -e REQUESTY_API_KEY"
+# 2. Short alias (optional) — the script bind-mounts your host pi models
+#    config read-only, persists this workspace's pi sessions in a per-sandbox
+#    host dir, and passes the API key from your shell env.
+#    Sessions live on the host in ~/.pi/sbx-pi/sessions/<workspace>/ and are
+#    mounted rw at /home/agent/.pi/agent/sessions — each workspace gets its
+#    own dir, so sandboxes never see each other's sessions.
+alias sbx-pi="$PWD/scripts/sbx-pi"
 
 # 3. Run it
 sbx-pi
@@ -45,6 +49,8 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
 - **`models.json`** — your host pi config is bind-mounted read-only into every sandbox, so providers and API keys stay
   on the host; host edits apply on the next sandbox start. Pass the key per run: `-e REQUESTY_API_KEY`. Verify inside a
   sandbox: `sbx exec -e REQUESTY_API_KEY <sandbox> pi --list-models`
+- **Sessions** — pi sessions persist on the host in `~/.pi/sbx-pi/sessions/<workspace>/` (bind-mounted rw at `/home/agent/.pi/agent/sessions`),
+  so they survive `sbx rm --force <name>`. Each sandbox mounts only its own directory — sessions are never shared with or visible to other sandboxes.
 - **`settings.json`** — baked into sandboxes via `files/`, with the same packages as the host pi minus nono-specific
   ones (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`, builtins `mcp`, `tool-search`). After editing it,
   recreate the sandbox (`sbx rm --force <name>`) to pick up changes.
@@ -71,6 +77,7 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
   no install steps.
 - `Dockerfile` — the prebaked image.
 - `scripts/build.sh` — `docker build` + load into the VM image store.
+- `scripts/sbx-pi` — the `sbx-pi` runner: bind-mounts `models.json` (ro) and the per-workspace sessions dir (rw), then `sbx run`.
 - `.github/workflows/image.yml` — CI (see above).
 - `renovate.json` — bumps the GitHub Action pins and `NODE_VERSION` weekly.
 - `files/` — pi `settings.json` seeded into sandboxes at creation.

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Run the pi sandbox for the current working directory.
+#
+# Bind-mounts the host pi models.json read-only and this workspace's pi
+# sessions dir read-write, then execs `sbx run`. Sessions live on the host
+# in ~/.pi/sbx-pi/sessions/<workspace>/ and are mounted at
+# /home/agent/.pi/agent/sessions — each workspace gets its own dir, so
+# sandboxes never see each other's sessions.
+#
+# Usage: scripts/sbx-pi [sbx args...] [-- pi args...]
+#   scripts/sbx-pi                          # interactive sandbox
+#   scripts/sbx-pi --name myproj            # named sandbox
+#   scripts/sbx-pi -- --help                # pass args through to pi
+#   scripts/sbx-pi --detach --name myproj   # detached; then:
+#   sbx exec -e REQUESTY_API_KEY myproj pi --list-models
+set -eu
+
+KIT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+WORKSPACE=$PWD
+
+SESSIONS="$HOME/.pi/sbx-pi/sessions/$(printf '%s' "$WORKSPACE" | sed 's|[^A-Za-z0-9._-]|_|g')"
+mkdir -p "$SESSIONS"
+
+exec sbx run "$KIT_DIR" "$WORKSPACE" \
+  "$HOME/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro" \
+  "$SESSIONS:/home/agent/.pi/agent/sessions" \
+  -e REQUESTY_API_KEY \
+  "$@"
