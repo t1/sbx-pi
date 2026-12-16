@@ -23,11 +23,12 @@ is resolved relative to the script, so you can invoke it from anywhere):
 ./scripts/build.sh
 
 # 2. Short alias (optional) — the script bind-mounts your host pi models
-#    config read-only, persists this workspace's pi sessions in a per-sandbox
-#    host dir, and passes the API key from your shell env.
-#    Sessions live on the host in ~/.pi/sbx-pi/sessions/<workspace>/ and are
-#    mounted rw at /home/agent/.pi/agent/sessions — each workspace gets its
-#    own dir, so sandboxes never see each other's sessions.
+#    config read-only, persists this workspace's pi sessions in its own
+#    per-project host dir, and passes the API key from your shell env.
+#    Sessions live on the host in ~/.pi/agent/sessions/--<workspace>--/
+#    (the same dir pi uses for that working directory) and are mounted rw
+#    at the same path in the sandbox — each workspace gets its own dir,
+#    so sandboxes never see other workspaces' sessions.
 alias sbx-pi="$PWD/scripts/sbx-pi"
 
 # 3. Run it
@@ -49,8 +50,10 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
 - **`models.json`** — your host pi config is bind-mounted read-only into every sandbox, so providers and API keys stay
   on the host; host edits apply on the next sandbox start. Pass the key per run: `-e REQUESTY_API_KEY`. Verify inside a
   sandbox: `sbx exec -e REQUESTY_API_KEY <sandbox> pi --list-models`
-- **Sessions** — pi sessions persist on the host in `~/.pi/sbx-pi/sessions/<workspace>/` (bind-mounted rw at `/home/agent/.pi/agent/sessions`),
-  so they survive `sbx rm --force <name>`. Each sandbox mounts only its own directory — sessions are never shared with or visible to other sandboxes.
+- **Sessions** — pi sessions persist on the host in `~/.pi/agent/sessions/--<workspace>--/`, the exact per-project dir pi itself uses
+  for that working directory, bind-mounted rw at the same path inside the sandbox — so they survive `sbx rm --force <name>` and show up
+  where host-run pi expects them. Each sandbox mounts only its own workspace's dir: sessions are never shared with or visible to
+  sandboxes of other workspaces, and the shared base is never mounted directly.
 - **`settings.json`** — baked into sandboxes via `files/`, with the same packages as the host pi minus nono-specific
   ones (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`, builtins `mcp`, `tool-search`). After editing it,
   recreate the sandbox (`sbx rm --force <name>`) to pick up changes.

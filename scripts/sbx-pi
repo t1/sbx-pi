@@ -2,10 +2,11 @@
 # Run the pi sandbox for the current working directory.
 #
 # Bind-mounts the host pi models.json read-only and this workspace's pi
-# sessions dir read-write, then execs `sbx run`. Sessions live on the host
-# in ~/.pi/sbx-pi/sessions/<workspace>/ and are mounted at
-# /home/agent/.pi/agent/sessions — each workspace gets its own dir, so
-# sandboxes never see each other's sessions.
+# session dir read-write, then execs `sbx run`. Sessions live on the host in
+# ~/.pi/agent/sessions/--<workspace>--/ — exactly the per-project dir pi
+# itself uses for this working directory — mounted at the same path inside
+# the sandbox. Each sandbox mounts only its own workspace's dir, so sandboxes
+# never see other workspaces' sessions or the shared sessions base.
 #
 # Usage: scripts/sbx-pi [sbx args...] [-- pi args...]
 #   scripts/sbx-pi                          # interactive sandbox
@@ -18,11 +19,15 @@ set -eu
 KIT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 WORKSPACE=$PWD
 
-SESSIONS="$HOME/.pi/sbx-pi/sessions/$(printf '%s' "$WORKSPACE" | sed 's|[^A-Za-z0-9._-]|_|g')"
+# pi names a project's session dir `--<cwd with leading / stripped and
+# / \ : replaced by ->--` (same encoding as pi's session-manager), e.g.
+# /Users/x/proj -> --Users-x-proj--
+KEY="--$(printf '%s' "$WORKSPACE" | sed -e 's|^[/\\]||' -e 's|[/\\:]|-|g')--"
+SESSIONS="$HOME/.pi/agent/sessions/$KEY"
 mkdir -p "$SESSIONS"
 
 exec sbx run --rm "$KIT_DIR" "$WORKSPACE" \
   "$HOME/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro" \
-  "$SESSIONS:/home/agent/.pi/agent/sessions" \
+  "$SESSIONS:/home/agent/.pi/agent/sessions/$KEY" \
   -e REQUESTY_API_KEY \
   "$@"
