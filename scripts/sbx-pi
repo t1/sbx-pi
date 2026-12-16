@@ -21,7 +21,7 @@ WORKSPACE=$PWD
 SESSIONS="$HOME/.pi/sbx-pi/sessions/$(printf '%s' "$WORKSPACE" | sed 's|[^A-Za-z0-9._-]|_|g')"
 mkdir -p "$SESSIONS"
 
-exec sbx run "$KIT_DIR" "$WORKSPACE" \
+exec sbx run --rm "$KIT_DIR" "$WORKSPACE" \
   "$HOME/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro" \
   "$SESSIONS:/home/agent/.pi/agent/sessions" \
   -e REQUESTY_API_KEY \
