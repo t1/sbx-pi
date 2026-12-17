@@ -82,8 +82,10 @@ check() { if [ "$2" = "$3" ]; then echo "ok   - $1"; else echo "FAIL - $1: expec
 WS="$TMP/ws"; mkdir -p "$WS"
 out=$(select_image "$WS")
 tag=$(printf '%s' "$out" | cut -d' ' -f1)
-check "no manifest -> default variant tag" "127.0.0.1:5411/sbx-pi:local-$(printf 'git:github.com/t1/tdder\nnpm:pi-requesty-discover\n' | sha256 | cut -d' ' -f1 | cut -c1-12)" "$tag"
-check "default refs in select_image" "git:github.com/t1/tdder npm:pi-requesty-discover" "$(printf '%s' "$out" | cut -d' ' -f3-)"
+hash=$(printf '%s' "$out" | cut -d' ' -f2)
+check "no manifest -> base image" "127.0.0.1:5411/sbx-pi:local" "$tag"
+check "no manifest -> empty hash" "" "$hash"
+check "no manifest -> no refs" "" "$(printf '%s' "$out" | cut -d' ' -f3-)"
 
 cat > "$WS/apm.toml" <<'EOF'
 [dependencies]

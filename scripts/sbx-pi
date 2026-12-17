@@ -48,12 +48,26 @@ mkdir -p "$HOME/.m2/repository" "$HOME/.gradle" "$HOME/.npm/_cacache" \
 # image is built on demand if missing; variants are built and loaded into
 # the VM image store on first use; stale variants are pruned.
 image_exists "$SBX_PI_BASE_IMAGE" || sh "$KIT_DIR/scripts/build.sh" >/dev/null
+# A workspace manifest decides the variant image. Without one, ask
+# interactively (both default packages pre-selected); non-interactive runs
+# without a manifest are a hard error.
+if [ -z "$(find_manifest "$WORKSPACE")" ]; then
+  if [ -t 0 ]; then
+    prompt_manifest "$WORKSPACE"
+  else
+    echo "error: no $SBX_PI_MANIFEST_NAME in $WORKSPACE and this run is non-interactive." >&2
+    echo "Create one (see README 'Workspace packages') or run interactively once to generate it." >&2
+    exit 1
+  fi
+fi
 SELECTED=$(select_image "$WORKSPACE")
 IMAGE=$(printf '%s' "$SELECTED" | cut -d' ' -f1)
 HASH=$(printf '%s' "$SELECTED" | cut -d' ' -f2)
 REFS=$(printf '%s' "$SELECTED" | cut -d' ' -f3-)
-touch_last_used "$HASH"
-ensure_variant_image "$IMAGE" $REFS
+if [ -n "$HASH" ]; then
+  touch_last_used "$HASH"
+  ensure_variant_image "$IMAGE" $REFS
+fi
 prune_variants || true
 
 # Run against a temp copy of the kit whose image points at the variant.

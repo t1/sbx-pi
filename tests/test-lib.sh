@@ -44,9 +44,22 @@ check "apm_deps normalizes refs" "git:github.com/foo/skills
 npm:some-pkg
 git:github.com/bar/baz" "$(apm_deps "$TMP/apm.toml")"
 
-# --- default_manifest_refs ---
+# --- default_manifest_refs (checkbox defaults for prompt_manifest) ---
 check "default refs = tdder + requesty" "git:github.com/t1/tdder
 npm:pi-requesty-discover" "$(default_manifest_refs)"
+
+# --- prompt_manifest: writes apm.toml from y/N answers (default Y) ---
+WS2="$TMP/ws2"; mkdir -p "$WS2"
+printf 'y\nn\n' | prompt_manifest "$WS2" >/dev/null
+check "prompt y/n -> tdder only" "git:github.com/t1/tdder" "$(apm_deps "$WS2/apm.toml")"
+printf '\nn\n' | prompt_manifest "$WS2" >/dev/null
+check "prompt Enter/n -> tdder only (default Y)" "git:github.com/t1/tdder" "$(apm_deps "$WS2/apm.toml")"
+printf 'y\ny\n' | prompt_manifest "$WS2" >/dev/null
+check "prompt y/y -> both" "git:github.com/t1/tdder
+npm:pi-requesty-discover" "$(apm_deps "$WS2/apm.toml")"
+printf 'n\nn\n' | prompt_manifest "$WS2" >/dev/null
+check "prompt n/n -> empty manifest still written" "0" "$( [ -f "$WS2/apm.toml" ] && echo 0 || echo 1 )"
+check "prompt n/n -> no deps" "" "$(apm_deps "$WS2/apm.toml")"
 
 # --- last_used / touch_last_used / is_stale ---
 check "last_used missing -> 0" "0" "$(last_used abc123)"

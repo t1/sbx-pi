@@ -13,6 +13,32 @@ default_manifest_refs() {
   printf '%s\n' 'git:github.com/t1/tdder' 'npm:pi-requesty-discover'
 }
 
+# Interactively ask which default packages to include (Y/n per line, both
+# pre-selected) and write the chosen refs as apm.toml into the workspace.
+prompt_manifest() { # workspace
+  local ws=$1 r ans key refs=""
+  printf 'No %s in %s — include default packages? (Y/n per line)\n' "$SBX_PI_MANIFEST_NAME" "$ws"
+  for r in $(default_manifest_refs); do
+    case $r in
+      git:*) key="apm:${r#git:}";;
+      *)     key=$r;;
+    esac
+    printf '  include %s? [Y/n] ' "$key"
+    read ans
+    case $ans in n|N) ;; *) refs="$refs $r";; esac
+  done
+  {
+    printf '[dependencies]\n'
+    for r in $refs; do
+      case $r in
+        git:*) printf '"apm:%s" = "*"\n' "${r#git:}";;
+        *)     printf '"%s" = "*"\n' "$r";;
+      esac
+    done
+  } > "$ws/$SBX_PI_MANIFEST_NAME"
+  printf 'Wrote %s\n' "$ws/$SBX_PI_MANIFEST_NAME"
+}
+
 # Path of the workspace manifest, or empty if none. Always exits 0.
 find_manifest() {
   local f="$1/$SBX_PI_MANIFEST_NAME"
@@ -157,19 +183,21 @@ prune_variants() {
 }
 
 # Resolve the image to run for a workspace: variant tag for its manifest
-# (apm.toml), or for the default refs when the workspace has none.
-# Echoes one line: "tag hash ref1 ref2 ...".
+# (apm.toml); without a manifest the base image is used as-is (it already
+# bakes the default refs). Echoes one line: "tag hash ref1 ref2 ..."
+# (hash and refs are empty for the base image).
 select_image() { # workspace
   local ws=$1 m refs hash tag
   m=$(find_manifest "$ws")
   if [ -n "$m" ]; then
     refs=$(apm_deps "$m" | tr '\n' ' ')
     hash=$(manifest_hash "$m")
+    tag=$(variant_tag "$hash")
+    refs=${refs% }
   else
-    refs=$(default_manifest_refs | tr '\n' ' ')
-    hash=$(default_manifest_refs | sha256 | cut -d' ' -f1)
+    tag=$SBX_PI_BASE_IMAGE
+    hash=
+    refs=
   fi
-  refs=${refs% }
-  tag=$(variant_tag "$hash")
-  printf '%s %s %s\n' "$tag" "$(variant_hash "$tag")" "$refs"
+  printf '%s %s %s\n' "$tag" "$hash" "$refs"
 }

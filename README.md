@@ -18,10 +18,10 @@ Run from the workspace directory you want the sandbox to open (the kit itself
 is resolved relative to the script, so you can invoke it from anywhere):
 
 ```sh
-# 1. Short alias (optional) — see "Configuration" below for what it mounts/builds
+# alias, optional, but we use it for brevity here
 alias sbx-pi="$PWD/scripts/sbx-pi"
 
-# 2. Run it
+# Run it
 sbx-pi
 
 # advanced: pass args to sbx, e.g. to name the sandbox (default derives from the current dir)
@@ -71,8 +71,10 @@ variant image `127.0.0.1:5411/sbx-pi:local-<hash12>` on top of the base image wi
 temporary copy of the kit. Consequences:
 
 - Change the manifest → new hash → automatic rebuild on next start; unchanged manifest → image reused, no rebuild.
-- No `apm.toml` → the default refs (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`) are used, so the base
-  image alone is no longer sufficient — every workspace gets a variant.
+- No `apm.toml` → on an interactive run you get a `Y/n` prompt per default package (tdder, requesty — both
+  pre-selected) and the answers are written as the workspace's `apm.toml`. On a **non-interactive run** (no TTY,
+  e.g. CI/scripts) this is a hard error — create the manifest first.
+- The **base image ships no pi packages**; variants are built locally on first use (CI builds only the base).
 - Variant images unused for 30 days are pruned (last-used tracked via mtime in `~/.config/sbx-pi/last-used/`; the base
   image is never pruned). Tune with `SBX_PI_PRUNE_AFTER_DAYS`; state dir override: `SBX_PI_STATE_DIR`.
 - Like the base image, variant tags can be `docker push`ed when publishing images.
