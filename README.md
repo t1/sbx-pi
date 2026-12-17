@@ -61,9 +61,34 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
   or `~/.npmrc`, which may hold credentials. These caches are not transactional — don't run host and sandbox builds
   concurrently on the same artifacts.
 - **`settings.json`** — baked into the image (`docker-settings.json`), not via kit `files/`, so variant images can extend its `packages` list. Contains the same packages as the host pi minus nono-specific ones (builtins `mcp`, `tool-search` stay enabled).
-- **Packages per workspace (`apm.toml`)** — if the workspace root has an `apm.toml`, its `[dependencies]` refs (normalized to pi refs: `apm:github.com/x/y` → `git:github.com/x/y`) are baked into a content-hashed variant image `127.0.0.1:5411/sbx-pi:local-<hash12>` on first `sbx-pi` start (built on top of the base image, loaded into the VM store like `scripts/build.sh` does). No `apm.toml` → the default refs (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`) are used, so the base image alone is no longer sufficient. Changing the manifest changes the hash → automatic rebuild on next start; unchanged manifest → no rebuild. Like the base image, variants can also be `docker push`ed when publishing images. Variant images unused for 30 days are pruned (last-used tracked via mtime in `~/.config/sbx-pi/last-used/`; the base image is never pruned).
+- **Packages per workspace (`apm.toml`)** — see "Workspace packages" below.
 - **Network** — if your pi config uses a different provider, add its hostname to `permissions.network.allow` in
   `spec.yaml`.
+
+### Workspace packages (`apm.toml`)
+
+Drop an [`apm.toml`](https://microsoft.github.io/apm/) in the workspace root to bake extra pi packages into that
+project's sandbox image:
+
+```toml
+[dependencies]
+"apm:github.com/myorg/my-skills" = "1.0.0"
+"npm:some-pi-package" = "^2.0.0"
+```
+
+On the next `sbx-pi` start, `scripts/sbx-pi` hashes the manifest (plus `apm.toml.lock` if present) and builds a
+variant image `127.0.0.1:5411/sbx-pi:local-<hash12>` on top of the base image with those refs `pi install`ed
+(`apm:github.com/x/y` is normalized to pi's `git:github.com/x/y`). The sandbox then runs that variant via a
+temporary copy of the kit. Consequences:
+
+- Change the manifest → new hash → automatic rebuild on next start; unchanged manifest → image reused, no rebuild.
+- No `apm.toml` → the default refs (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`) are used, so the base
+  image alone is no longer sufficient — every workspace gets a variant.
+- Variant images unused for 30 days are pruned (last-used tracked via mtime in `~/.config/sbx-pi/last-used/`; the base
+  image is never pruned). Tune with `SBX_PI_PRUNE_AFTER_DAYS`; state dir override: `SBX_PI_STATE_DIR`.
+- Like the base image, variant tags can be `docker push`ed when publishing images.
+- Trust note: the manifest is repo-controlled, so cloning a project and running `sbx-pi` executes `pi install` of
+  whatever it lists (same trust level as the base image build). Review third-party `apm.toml` before running.
 
 ## Why it's built this way
 
@@ -85,7 +110,10 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
   no install steps.
 - `Dockerfile` — the prebaked image.
 - `scripts/build.sh` — `docker build` + load into the VM image store.
-- `scripts/sbx-pi` — the `sbx-pi` runner: bind-mounts `models.json` (ro) and the per-workspace sessions dir (rw), then `sbx run`.
+- `scripts/sbx-pi` — the `sbx-pi` runner: bind-mounts `models.json` (ro), the per-workspace sessions dir (rw) and the
+  host tool caches (rw), resolves/builds the workspace's variant image (see above), then `sbx run`.
+- `scripts/lib.sh` — the variant-image logic (manifest hashing, apm.toml parsing, build/load/prune), sourced by
+  `scripts/sbx-pi` and the tests.
 - `.github/workflows/image.yml` — CI (see above).
 - `renovate.json` — bumps the GitHub Action pins and `NODE_VERSION` weekly.
 - `files/` — pi `APPEND_SYSTEM.md` seeded into sandboxes at creation (`settings.json` moved to `docker-settings.json`, baked into the image).
