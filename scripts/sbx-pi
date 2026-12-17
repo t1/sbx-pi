@@ -11,6 +11,12 @@
 # workspace's dir, so sandboxes never see other workspaces' sessions or
 # the shared sessions base.
 #
+# Packages: if the workspace has an apm.toml, its [dependencies] (plus the
+# default tdder/requesty refs when absent) are baked into a content-hashed
+# variant image (sbx-pi:local-<hash>) on first use; the sandbox runs that
+# image via a temp copy of the kit. Variants unused for 30+ days are pruned
+# (last-used tracked in ~/.config/sbx-pi/last-used).
+#
 # Usage: scripts/sbx-pi [sbx args...] [-- pi args...]
 #   scripts/sbx-pi                          # interactive sandbox
 #   scripts/sbx-pi --name myproj            # named sandbox
@@ -21,6 +27,8 @@ set -eu
 
 KIT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 WORKSPACE=$PWD
+
+. "$KIT_DIR/scripts/lib.sh"
 
 # pi names a project's session dir `--<cwd with leading / stripped and
 # / \ : replaced by ->--` (same encoding as pi's session-manager), e.g.
@@ -35,7 +43,25 @@ mkdir -p "$SESSIONS"
 mkdir -p "$HOME/.m2/repository" "$HOME/.gradle" "$HOME/.npm/_cacache" \
   "$HOME/.jbang" "$HOME/.cache"
 
-exec sbx run --rm "$KIT_DIR" "$WORKSPACE" \
+# Resolve the image for this workspace: a content-hashed variant built from
+# the workspace's apm.toml (or the default refs when it has none). Built and
+# loaded into the VM image store on first use; stale variants are pruned.
+SELECTED=$(select_image "$WORKSPACE")
+IMAGE=$(printf '%s' "$SELECTED" | cut -d' ' -f1)
+HASH=$(printf '%s' "$SELECTED" | cut -d' ' -f2)
+REFS=$(printf '%s' "$SELECTED" | cut -d' ' -f3-)
+touch_last_used "$HASH"
+ensure_variant_image "$IMAGE" $REFS
+prune_variants || true
+
+# Run against a temp copy of the kit whose image points at the variant.
+RUN_KIT=$(mktemp -d)
+trap 'rm -rf "$RUN_KIT"' EXIT
+cp -R "$KIT_DIR/spec.yaml" "$KIT_DIR/files" "$RUN_KIT/"
+sed -i.bak "s|^image: .*|image: \"$IMAGE\"|" "$RUN_KIT/spec.yaml"
+rm -f "$RUN_KIT/spec.yaml.bak"
+
+exec sbx run --rm "$RUN_KIT" "$WORKSPACE" \
   "$HOME/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro" \
   "$SESSIONS:/home/agent/.pi/agent/sessions/$KEY" \
   "$HOME/.m2/repository:/home/agent/.m2/repository" \
