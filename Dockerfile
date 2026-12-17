@@ -63,8 +63,11 @@ RUN JBANG_VERSION="$(curl -s https://repo1.maven.org/maven2/dev/jbang/jbang.bin/
       > /usr/local/bin/jbang \
  && chmod +x /usr/local/bin/jbang
 
-# pi coding agent (unpinned on purpose — see header comment)
-RUN npm install --global @earendil-works/pi-coding-agent
+# pi coding agent (unpinned on purpose — see header comment).
+# typescript is baked too, so the sandbox has a working tsc for typechecks
+# (pure JS, no native bindings — immune to darwin-tainted node_modules;
+# see files/home/.pi/agent/APPEND_SYSTEM.md).
+RUN npm install --global @earendil-works/pi-coding-agent typescript
 
 # agent user with passwordless sudo and docker group access
 RUN useradd -m -u 1000 -s /bin/bash agent \
