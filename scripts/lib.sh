@@ -13,10 +13,28 @@ default_manifest_refs() {
   printf '%s\n' 'git:github.com/t1/tdder' 'npm:pi-requesty-discover'
 }
 
+# Write an apm.toml with the given pi refs into the workspace.
+write_manifest() { # workspace ref...
+  local ws=$1 r
+  shift
+  {
+    printf '[dependencies]\n'
+    for r in "$@"; do
+      case $r in
+        git:*) printf '"apm:%s" = "*"\n' "${r#git:}";;
+        *)     printf '"%s" = "*"\n' "$r";;
+      esac
+    done
+  } > "$ws/$SBX_PI_MANIFEST_NAME"
+  printf 'Wrote %s\n' "$ws/$SBX_PI_MANIFEST_NAME"
+}
+
 # Interactively ask which default packages to include (Y/n per line, both
 # pre-selected) and write the chosen refs as apm.toml into the workspace.
+# Fallback for hosts without python3 — scripts/sbx-pi prefers the curses
+# checkbox TUI (scripts/prompt_manifest.py) when available.
 prompt_manifest() { # workspace
-  local ws=$1 r ans key refs=""
+  local ws=$1 r ans refs=""
   printf 'No %s in %s — include default packages? (Y/n per line)\n' "$SBX_PI_MANIFEST_NAME" "$ws"
   for r in $(default_manifest_refs); do
     case $r in
@@ -27,16 +45,7 @@ prompt_manifest() { # workspace
     read ans
     case $ans in n|N) ;; *) refs="$refs $r";; esac
   done
-  {
-    printf '[dependencies]\n'
-    for r in $refs; do
-      case $r in
-        git:*) printf '"apm:%s" = "*"\n' "${r#git:}";;
-        *)     printf '"%s" = "*"\n' "$r";;
-      esac
-    done
-  } > "$ws/$SBX_PI_MANIFEST_NAME"
-  printf 'Wrote %s\n' "$ws/$SBX_PI_MANIFEST_NAME"
+  write_manifest "$ws" $refs
 }
 
 # Path of the workspace manifest, or empty if none. Always exits 0.

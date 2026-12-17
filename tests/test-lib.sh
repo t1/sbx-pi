@@ -48,6 +48,15 @@ git:github.com/bar/baz" "$(apm_deps "$TMP/apm.toml")"
 check "default refs = tdder + requesty" "git:github.com/t1/tdder
 npm:pi-requesty-discover" "$(default_manifest_refs)"
 
+# --- write_manifest: pi refs -> apm.toml (round-trips through apm_deps) ---
+WS3="$TMP/ws3"; mkdir -p "$WS3"
+write_manifest "$WS3" git:github.com/t1/tdder npm:pi-requesty-discover
+check "write_manifest both" "git:github.com/t1/tdder
+npm:pi-requesty-discover" "$(apm_deps "$WS3/apm.toml")"
+write_manifest "$WS3"
+check "write_manifest none -> empty manifest" "" "$(apm_deps "$WS3/apm.toml")"
+check "write_manifest none -> file exists" "0" "$( [ -f "$WS3/apm.toml" ] && echo 0 || echo 1 )"
+
 # --- prompt_manifest: writes apm.toml from y/N answers (default Y) ---
 WS2="$TMP/ws2"; mkdir -p "$WS2"
 printf 'y\nn\n' | prompt_manifest "$WS2" >/dev/null

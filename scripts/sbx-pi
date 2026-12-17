@@ -53,7 +53,14 @@ image_exists "$SBX_PI_BASE_IMAGE" || sh "$KIT_DIR/scripts/build.sh" >/dev/null
 # without a manifest are a hard error.
 if [ -z "$(find_manifest "$WORKSPACE")" ]; then
   if [ -t 0 ]; then
-    prompt_manifest "$WORKSPACE"
+    if command -v python3 >/dev/null 2>&1; then
+      # curses checkbox TUI, all options pre-checked; esc cancels
+      refs=$(python3 "$KIT_DIR/scripts/prompt_manifest.py" $(default_manifest_refs)) || {
+        echo "cancelled — no $SBX_PI_MANIFEST_NAME written." >&2; exit 1; }
+      write_manifest "$WORKSPACE" $refs
+    else
+      prompt_manifest "$WORKSPACE"
+    fi
   else
     echo "error: no $SBX_PI_MANIFEST_NAME in $WORKSPACE and this run is non-interactive." >&2
     echo "Create one (see README 'Workspace packages') or run interactively once to generate it." >&2
