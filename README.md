@@ -24,7 +24,8 @@ is resolved relative to the script, so you can invoke it from anywhere):
 
 # 2. Short alias (optional) — the script bind-mounts your host pi models
 #    config read-only, persists this workspace's pi sessions in its own
-#    per-project host dir, and passes the API key from your shell env.
+#    per-project host dir, shares your host tool caches (~/.m2, ~/.gradle,
+#    ~/.npm, ~/.jbang, ~/.cache) rw, and passes the API key from your shell env.
 #    Sessions live on the host in ~/.pi/agent/sessions/--<workspace>--/
 #    (the same dir pi uses for that working directory) and are mounted rw
 #    at the same path in the sandbox — each workspace gets its own dir,
@@ -54,6 +55,11 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
   for that working directory, bind-mounted rw at the same path inside the sandbox — so they survive `sbx rm --force <name>` and show up
   where host-run pi expects them. Each sandbox mounts only its own workspace's dir: sessions are never shared with or visible to
   sandboxes of other workspaces, and the shared base is never mounted directly.
+- **Host tool caches** — `~/.m2/repository`, `~/.gradle`, `~/.npm/_cacache`, `~/.jbang`, and `~/.cache` are bind-mounted rw
+  at the same paths inside the sandbox, so Maven/Gradle/npm/jbang builds share the host's caches: no re-downloading per
+  sandbox, and artifacts fetched inside a sandbox land on the host. Only the cache dirs are mounted — not `~/.m2/settings.xml`
+  or `~/.npmrc`, which may hold credentials. These caches are not transactional — don't run host and sandbox builds
+  concurrently on the same artifacts.
 - **`settings.json`** — baked into sandboxes via `files/`, with the same packages as the host pi minus nono-specific
   ones (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`, builtins `mcp`, `tool-search`). After editing it,
   recreate the sandbox (`sbx rm --force <name>`) to pick up changes.

@@ -1,12 +1,15 @@
 #!/bin/sh
 # Run the pi sandbox for the current working directory.
 #
-# Bind-mounts the host pi models.json read-only and this workspace's pi
-# session dir read-write, then execs `sbx run`. Sessions live on the host in
-# ~/.pi/agent/sessions/--<workspace>--/ — exactly the per-project dir pi
-# itself uses for this working directory — mounted at the same path inside
-# the sandbox. Each sandbox mounts only its own workspace's dir, so sandboxes
-# never see other workspaces' sessions or the shared sessions base.
+# Bind-mounts the host pi models.json read-only, this workspace's pi
+# session dir read-write, and the host tool caches (Maven, Gradle, npm,
+# jbang, XDG cache) read-write so builds don't re-download everything into
+# the ephemeral container, then execs `sbx run`. Sessions
+# live on the host in ~/.pi/agent/sessions/--<workspace>--/ — exactly the
+# per-project dir pi itself uses for this working directory — mounted at the
+# same path inside the sandbox. Each sandbox mounts only its own
+# workspace's dir, so sandboxes never see other workspaces' sessions or
+# the shared sessions base.
 #
 # Usage: scripts/sbx-pi [sbx args...] [-- pi args...]
 #   scripts/sbx-pi                          # interactive sandbox
@@ -26,8 +29,19 @@ KEY="--$(printf '%s' "$WORKSPACE" | sed -e 's|^[/\\]||' -e 's|[/\\:]|-|g')--"
 SESSIONS="$HOME/.pi/agent/sessions/$KEY"
 mkdir -p "$SESSIONS"
 
+# Create the host cache dirs if missing: with a bind mount, Docker would
+# otherwise create them as root, and the sandbox's tools (uid 1000) could
+# not write into them.
+mkdir -p "$HOME/.m2/repository" "$HOME/.gradle" "$HOME/.npm/_cacache" \
+  "$HOME/.jbang" "$HOME/.cache"
+
 exec sbx run --rm "$KIT_DIR" "$WORKSPACE" \
   "$HOME/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro" \
   "$SESSIONS:/home/agent/.pi/agent/sessions/$KEY" \
+  "$HOME/.m2/repository:/home/agent/.m2/repository" \
+  "$HOME/.gradle:/home/agent/.gradle" \
+  "$HOME/.npm/_cacache:/home/agent/.npm/_cacache" \
+  "$HOME/.jbang:/home/agent/.jbang" \
+  "$HOME/.cache:/home/agent/.cache" \
   -e REQUESTY_API_KEY \
   "$@"
