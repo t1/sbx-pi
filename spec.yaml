@@ -59,6 +59,6 @@ environment:
 
 setup:
   startup:
-    - command: ["sh", "-c", "mkdir -p /home/agent/.pi/agent && chown -R agent:agent /home/agent/.pi"]
+    - command: ["sh", "-c", "mkdir -p /home/agent/.pi/agent && chown -R agent:agent /home/agent/.pi 2>/dev/null || true"]
       user: "root"
-      description: Ensure pi's config directory exists and is writable
+      description: Ensure pi's config directory exists and is writable (models.json is a read-only mount - don't fail on it)

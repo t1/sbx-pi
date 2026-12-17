@@ -92,12 +92,15 @@ api() {
   fi
 }
 
-image_exists() { api GET "/docker/images/$1/json" >/dev/null 2>&1; }
+image_exists() { # tag — host daemon (variants are always built there first)
+  docker image inspect "$1" >/dev/null 2>&1
+}
 
-# All variant tags currently in the VM store.
+# All variant tags in the host daemon (superset of the VM store; the runner
+# builds on the host, then loads into the VM).
 list_variant_tags() {
-  api GET /docker/images/json \
-    | grep -o "$SBX_PI_REGISTRY/sbx-pi:local-[a-f0-9]*" | sort -u
+  docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
+    | grep "$SBX_PI_REGISTRY/sbx-pi:local-" | sort -u || true
 }
 
 # Docker's RFC3339 Created -> epoch seconds (GNU/BSD date). Reads arg or stdin.
@@ -108,8 +111,8 @@ iso8601_epoch() {
   if date -d "$t" +%s >/dev/null 2>&1; then date -d "$t" +%s; else date -j -f '%Y-%m-%dT%H:%M:%S' "$t" +%s; fi
 }
 
-created_epoch() { # tag
-  api GET "/docker/images/$1/json" | grep -o '"Created":"[^"]*"' | head -1 | cut -d'"' -f4 | iso8601_epoch
+created_epoch() { # tag — host daemon Created timestamp
+  docker image inspect -f '{{.Created}}' "$1" 2>/dev/null | iso8601_epoch
 }
 # Build a variant image on top of the base image and load it into the VM
 # store (same flow as scripts/build.sh). args: tag refs...
@@ -117,10 +120,10 @@ build_variant_image() {
   local tag=$1; shift
   local tmp; tmp=$(mktemp -d)
   {
-    printf 'FROM %s\nUSER agent\nRUN pi install' "$SBX_PI_BASE_IMAGE"
+    printf 'FROM %s\nUSER agent\n' "$SBX_PI_BASE_IMAGE"
     local r
-    for r in "$@"; do printf ' %s' "$r"; done
-    printf '\n'
+    # pi install takes exactly one <source>; one RUN per ref (as in the base Dockerfile)
+    for r in "$@"; do printf 'RUN pi install %s\n' "$r"; done
   } > "$tmp/Dockerfile"
   docker build -q -t "$tag" "$tmp"
   docker save "$tag" \
@@ -137,7 +140,8 @@ ensure_variant_image() { # tag refs...
 }
 
 # Delete variant images unused for more than SBX_PI_PRUNE_AFTER_DAYS.
-# The base image (no local- suffix) is never pruned.
+# The base image (no local- suffix) is never pruned. Pruned from both the
+# host daemon and the VM store.
 prune_variants() {
   local now tag h created
   now=$(date +%s)
@@ -145,6 +149,7 @@ prune_variants() {
     h=$(variant_hash "$tag")
     created=$(created_epoch "$tag")
     if is_stale "$h" "$created" "$now"; then
+      docker rmi -f "$tag" >/dev/null 2>&1 || true
       api DELETE "/docker/images/$tag?force=1" >/dev/null 2>&1 || true
       rm -f "$SBX_PI_STATE_DIR/last-used/$h"
     fi

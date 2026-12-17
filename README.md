@@ -60,9 +60,8 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
   sandbox, and artifacts fetched inside a sandbox land on the host. Only the cache dirs are mounted — not `~/.m2/settings.xml`
   or `~/.npmrc`, which may hold credentials. These caches are not transactional — don't run host and sandbox builds
   concurrently on the same artifacts.
-- **`settings.json`** — baked into sandboxes via `files/`, with the same packages as the host pi minus nono-specific
-  ones (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`, builtins `mcp`, `tool-search`). After editing it,
-  recreate the sandbox (`sbx rm --force <name>`) to pick up changes.
+- **`settings.json`** — baked into the image (`docker-settings.json`), not via kit `files/`, so variant images can extend its `packages` list. Contains the same packages as the host pi minus nono-specific ones (builtins `mcp`, `tool-search` stay enabled).
+- **Packages per workspace (`apm.toml`)** — if the workspace root has an `apm.toml`, its `[dependencies]` refs (normalized to pi refs: `apm:github.com/x/y` → `git:github.com/x/y`) are baked into a content-hashed variant image `127.0.0.1:5411/sbx-pi:local-<hash12>` on first `sbx-pi` start (built on top of the base image, loaded into the VM store like `scripts/build.sh` does). No `apm.toml` → the default refs (`git:github.com/t1/tdder`, `npm:pi-requesty-discover`) are used, so the base image alone is no longer sufficient. Changing the manifest changes the hash → automatic rebuild on next start; unchanged manifest → no rebuild. Like the base image, variants can also be `docker push`ed when publishing images. Variant images unused for 30 days are pruned (last-used tracked via mtime in `~/.config/sbx-pi/last-used/`; the base image is never pruned).
 - **Network** — if your pi config uses a different provider, add its hostname to `permissions.network.allow` in
   `spec.yaml`.
 
@@ -89,8 +88,10 @@ sbx exec -e REQUESTY_API_KEY myproj pi --list-models
 - `scripts/sbx-pi` — the `sbx-pi` runner: bind-mounts `models.json` (ro) and the per-workspace sessions dir (rw), then `sbx run`.
 - `.github/workflows/image.yml` — CI (see above).
 - `renovate.json` — bumps the GitHub Action pins and `NODE_VERSION` weekly.
-- `files/` — pi `settings.json` seeded into sandboxes at creation.
+- `files/` — pi `APPEND_SYSTEM.md` seeded into sandboxes at creation (`settings.json` moved to `docker-settings.json`, baked into the image).
 - Validate the kit after changing it: `sbx kit validate . --offline` (from the repo directory)
+- `tests/test-lib.sh` / `tests/test-image.sh` — unit tests with stubbed sbx/docker/curl (run anywhere); `tests/e2e.sh` —
+  end-to-end on the host against the real sbx VM (`sh tests/e2e.sh`, `SKIP_BUILD=1` to skip the base image build).
 
 Maintainer gotchas (mostly CI/Docker):
 

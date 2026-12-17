@@ -61,7 +61,12 @@ cp -R "$KIT_DIR/spec.yaml" "$KIT_DIR/files" "$RUN_KIT/"
 sed -i.bak "s|^image: .*|image: \"$IMAGE\"|" "$RUN_KIT/spec.yaml"
 rm -f "$RUN_KIT/spec.yaml.bak"
 
-exec sbx run --rm "$RUN_KIT" "$WORKSPACE" \
+# --rm cannot be combined with --detach (detached mode opens no agent
+# session), so drop it when --detach is passed through.
+RM_FLAG=--rm
+for a in "$@"; do [ "$a" = "--detach" ] && RM_FLAG=; done
+
+exec sbx run $RM_FLAG "$RUN_KIT" "$WORKSPACE" \
   "$HOME/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro" \
   "$SESSIONS:/home/agent/.pi/agent/sessions/$KEY" \
   "$HOME/.m2/repository:/home/agent/.m2/repository" \

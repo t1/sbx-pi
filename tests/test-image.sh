@@ -18,6 +18,19 @@ EOF
 cat > "$TMP/bin/docker" <<'EOF'
 #!/bin/sh
 echo "docker $*" >> "$CALL_LOG"
+case "$1" in
+  image)
+    shift 2  # drop "image inspect"
+    tag=
+    for a in "$@"; do case "$a" in -*) ;; '{{'*}}) ;; *) tag=$a;; esac; done
+    if grep -q "\"$tag\"" "$FAKE_DIR/images.json" 2>/dev/null; then
+      case " $* " in *" -f "*) grep "\"$tag\"" "$FAKE_DIR/images.json" | grep -o '"Created":"[^"]*"' | cut -d'"' -f4;; esac
+      exit 0
+    fi
+    exit 1;;
+  images)
+    grep -o '"[^"]*local-[a-f0-9]*"' "$FAKE_DIR/images.json" 2>/dev/null | tr -d '"';;
+esac
 EOF
 # curl stub: emulates image inspect/list/load/delete against $FAKE_DIR
 cat > "$TMP/bin/curl" <<'EOF'

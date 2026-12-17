@@ -76,13 +76,19 @@ RUN useradd -m -u 1000 -s /bin/bash agent \
  && mkdir -p /home/agent/.pi/agent \
  && chown -R agent:agent /home/agent/.pi
 
+# pi's settings.json is baked into the IMAGE (not seeded via the kit's
+# files/), so variant images can layer additional `pi install` refs on top:
+# `pi install` rewrites this file inside the variant layer.
+COPY --chown=agent:agent docker-settings.json /home/agent/.pi/agent/settings.json
+
 USER agent
 WORKDIR /home/agent
 
-# Pre-install the pi packages declared in files/home/.pi/agent/settings.json.
-# They are UNPINNED: the image build bakes whatever is latest, and the sandbox
-# runs pi with PI_OFFLINE=1 (see spec.yaml), so startup uses exactly the baked
-# copies with no update checks. Freshness comes from rebuilding the image.
+# Default packages (tdder skills + requesty discovery). Workspaces extend
+# this via their own apm.toml — scripts/sbx-pi builds a content-hashed
+# variant image (sbx-pi:local-<hash>) with those refs baked in.
+# UNPINNED: the sandbox runs pi with PI_OFFLINE=1 (see spec.yaml), so startup
+# uses exactly the baked copies; freshness comes from rebuilding the image.
 RUN pi install git:github.com/t1/tdder \
  && pi install npm:pi-requesty-discover
 
