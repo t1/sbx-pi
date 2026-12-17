@@ -71,7 +71,7 @@ variant image `127.0.0.1:5411/sbx-pi:local-<hash12>` on top of the base image wi
 temporary copy of the kit. Consequences:
 
 - Change the manifest → new hash → automatic rebuild on next start; unchanged manifest → image reused, no rebuild.
-- No `apm.toml` → on an interactive run you get a checkbox TUI (`scripts/prompt_manifest.py`, curses; up/down,
+- No `apm.toml` → on an interactive run you get a checkbox TUI (`scripts/prompt-manifest`, curses; up/down,
   space to toggle, return to confirm, esc to cancel — tdder and requesty pre-checked) and the selection is
   written as the workspace's `apm.toml`. Without python3 it falls back to a `Y/n` prompt per package. On a
   **non-interactive run** (no TTY, e.g. CI/scripts) this is a hard error — create the manifest first.
@@ -86,7 +86,7 @@ temporary copy of the kit. Consequences:
 
 - **No package installs at sandbox creation** — the Fedora-based image (`Dockerfile`) has everything preinstalled, so
   creating a sandbox is fast and generates no OS package-mirror traffic.
-- **Local-only image flow** — `scripts/build.sh` loads the image straight into the sbx VM image store via the sandboxd
+- **Local-only image flow** — `scripts/build` loads the image straight into the sbx VM image store via the sandboxd
   socket; nothing is pushed to any registry (`spec.yaml` references `127.0.0.1:5411/sbx-pi:local`).
 - **Nothing pinned** — the build floats (`fedora:latest`, latest official Node tarball, latest jbang, unpinned pi
   packages) and sandboxes run pi with `PI_OFFLINE=1`, using exactly the baked packages. Freshness comes from rebuilding;
@@ -101,16 +101,16 @@ temporary copy of the kit. Consequences:
 - `spec.yaml` — the sandbox kit (schemaVersion 2): image, `pi` entrypoint, network allow list, env (`PI_OFFLINE=1`, …),
   no install steps.
 - `Dockerfile` — the prebaked image.
-- `scripts/build.sh` — `docker build` + load into the VM image store.
+- `scripts/build` — `docker build` + load into the VM image store.
 - `scripts/sbx-pi` — the `sbx-pi` runner: bind-mounts `models.json` (ro), the per-workspace sessions dir (rw) and the
   host tool caches (rw), resolves/builds the workspace's variant image (see above), then `sbx run`.
-- `scripts/lib.sh` — the variant-image logic (manifest hashing, apm.toml parsing, build/load/prune), sourced by
+- `scripts/lib.py` — the variant-image logic (manifest hashing, apm.toml parsing, build/load/prune), sourced by
   `scripts/sbx-pi` and the tests.
 - `.github/workflows/image.yml` — CI (see above).
 - `renovate.json` — bumps the GitHub Action pins and `NODE_VERSION` weekly.
 - `files/` — pi `APPEND_SYSTEM.md` seeded into sandboxes at creation (`settings.json` moved to `docker-settings.json`, baked into the image).
 - Validate the kit after changing it: `sbx kit validate . --offline` (from the repo directory)
-- `tests/test-lib.sh` / `tests/test-image.sh` — unit tests with stubbed sbx/docker/curl (run anywhere); `tests/e2e.sh` —
+- `tests/test_lib.py` / `tests/test_image.py` — unit tests with stubbed sbx/docker/curl (run anywhere); `tests/e2e.sh` —
   end-to-end on the host against the real sbx VM (`sh tests/e2e.sh`, `SKIP_BUILD=1` to skip the base image build).
 
 Maintainer gotchas (mostly CI/Docker):

@@ -1,101 +1,107 @@
-#!/bin/sh
-# Run the pi sandbox for the current working directory.
-#
-# Bind-mounts the host pi models.json read-only, this workspace's pi
-# session dir read-write, and the host tool caches (Maven, Gradle, npm,
-# jbang, XDG cache) read-write so builds don't re-download everything into
-# the ephemeral container, then execs `sbx run`. Sessions
-# live on the host in ~/.pi/agent/sessions/--<workspace>--/ — exactly the
-# per-project dir pi itself uses for this working directory — mounted at the
-# same path inside the sandbox. Each sandbox mounts only its own
-# workspace's dir, so sandboxes never see other workspaces' sessions or
-# the shared sessions base.
-#
-# Packages: if the workspace has an apm.toml, its [dependencies] (plus the
-# default tdder/requesty refs when absent) are baked into a content-hashed
-# variant image (sbx-pi:local-<hash>) on first use; the sandbox runs that
-# image via a temp copy of the kit. Variants unused for 30+ days are pruned
-# (last-used tracked in ~/.config/sbx-pi/last-used).
-#
-# Usage: scripts/sbx-pi [sbx args...] [-- pi args...]
-#   scripts/sbx-pi                          # interactive sandbox
-#   scripts/sbx-pi --name myproj            # named sandbox
-#   scripts/sbx-pi -- --help                # pass args through to pi
-#   scripts/sbx-pi --detach --name myproj   # detached; then:
-#   sbx exec -e REQUESTY_API_KEY myproj pi --list-models
-set -eu
+#!/usr/bin/env python3
+"""Run the pi sandbox for the current working directory.
 
-KIT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-WORKSPACE=$PWD
+Bind-mounts the host pi models.json read-only, this workspace's pi session
+dir read-write, and the host tool caches (Maven, Gradle, npm, jbang, XDG
+cache) read-write so builds don't re-download everything into the ephemeral
+container, then execs `sbx run`. Sessions live on the host in
+~/.pi/agent/sessions/--<workspace>--/ — the per-project dir pi itself uses —
+mounted at the same path inside the sandbox.
 
-. "$KIT_DIR/scripts/lib.sh"
+Packages: the workspace's apm.toml decides the content-hashed variant image
+(sbx-pi:local-<hash>); without one, an interactive checkbox prompt generates
+it (non-interactive without a manifest is a hard error). Variants unused for
+SBX_PI_PRUNE_AFTER_DAYS (30) days are pruned.
 
-# pi names a project's session dir `--<cwd with leading / stripped and
-# / \ : replaced by ->--` (same encoding as pi's session-manager), e.g.
-# /Users/x/proj -> --Users-x-proj--
-KEY="--$(printf '%s' "$WORKSPACE" | sed -e 's|^[/\\]||' -e 's|[/\\:]|-|g')--"
-SESSIONS="$HOME/.pi/agent/sessions/$KEY"
-mkdir -p "$SESSIONS"
+Usage: sbx-pi [sbx args...] [-- pi args...]
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
-# Create the host cache dirs if missing: with a bind mount, Docker would
-# otherwise create them as root, and the sandbox's tools (uid 1000) could
-# not write into them.
-mkdir -p "$HOME/.m2/repository" "$HOME/.gradle" "$HOME/.npm/_cacache" \
-  "$HOME/.jbang" "$HOME/.cache"
+KIT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(KIT_DIR / "scripts"))
+import lib  # noqa: E402
 
-# Resolve the image for this workspace: a content-hashed variant built from
-# the workspace's apm.toml (or the default refs when it has none). The base
-# image is built on demand if missing; variants are built and loaded into
-# the VM image store on first use; stale variants are pruned.
-image_exists "$SBX_PI_BASE_IMAGE" || sh "$KIT_DIR/scripts/build.sh" >/dev/null
-# A workspace manifest decides the variant image. Without one, ask
-# interactively (both default packages pre-selected); non-interactive runs
-# without a manifest are a hard error.
-if [ -z "$(find_manifest "$WORKSPACE")" ]; then
-  if [ -t 0 ]; then
-    if command -v python3 >/dev/null 2>&1; then
-      # curses checkbox TUI, all options pre-checked; esc cancels
-      refs=$(python3 "$KIT_DIR/scripts/prompt_manifest.py" $(default_manifest_refs)) || {
-        echo "cancelled — no $SBX_PI_MANIFEST_NAME written." >&2; exit 1; }
-      write_manifest "$WORKSPACE" $refs
-    else
-      prompt_manifest "$WORKSPACE"
-    fi
-  else
-    echo "error: no $SBX_PI_MANIFEST_NAME in $WORKSPACE and this run is non-interactive." >&2
-    echo "Create one (see README 'Workspace packages') or run interactively once to generate it." >&2
-    exit 1
-  fi
-fi
-SELECTED=$(select_image "$WORKSPACE")
-IMAGE=$(printf '%s' "$SELECTED" | cut -d' ' -f1)
-HASH=$(printf '%s' "$SELECTED" | cut -d' ' -f2)
-REFS=$(printf '%s' "$SELECTED" | cut -d' ' -f3-)
-if [ -n "$HASH" ]; then
-  touch_last_used "$HASH"
-  ensure_variant_image "$IMAGE" $REFS
-fi
-prune_variants || true
+WORKSPACE = Path.cwd()
 
-# Run against a temp copy of the kit whose image points at the variant.
-RUN_KIT=$(mktemp -d)
-trap 'rm -rf "$RUN_KIT"' EXIT
-cp -R "$KIT_DIR/spec.yaml" "$KIT_DIR/files" "$RUN_KIT/"
-sed -i.bak "s|^image: .*|image: \"$IMAGE\"|" "$RUN_KIT/spec.yaml"
-rm -f "$RUN_KIT/spec.yaml.bak"
 
-# --rm cannot be combined with --detach (detached mode opens no agent
-# session), so drop it when --detach is passed through.
-RM_FLAG=--rm
-for a in "$@"; do [ "$a" = "--detach" ] && RM_FLAG=; done
+def session_key(workspace):
+    """pi's session-dir name for a cwd: --<cwd, leading / stripped, / \\ : -> -->."""
+    return "--" + str(workspace).lstrip("/\\").replace("/", "-").replace("\\", "-").replace(":", "-") + "--"
 
-exec sbx run $RM_FLAG "$RUN_KIT" "$WORKSPACE" \
-  "$HOME/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro" \
-  "$SESSIONS:/home/agent/.pi/agent/sessions/$KEY" \
-  "$HOME/.m2/repository:/home/agent/.m2/repository" \
-  "$HOME/.gradle:/home/agent/.gradle" \
-  "$HOME/.npm/_cacache:/home/agent/.npm/_cacache" \
-  "$HOME/.jbang:/home/agent/.jbang" \
-  "$HOME/.cache:/home/agent/.cache" \
-  -e REQUESTY_API_KEY \
-  "$@"
+
+def main():
+    home = Path.home()
+    key = session_key(WORKSPACE)
+    sessions = home / ".pi/agent/sessions" / key
+    sessions.mkdir(parents=True, exist_ok=True)
+
+    # Create host cache dirs if missing: with a bind mount, Docker would
+    # otherwise create them as root, unwritable for the sandbox's uid 1000.
+    for d in [".m2/repository", ".gradle", ".npm/_cacache", ".jbang", ".cache"]:
+        (home / d).mkdir(parents=True, exist_ok=True)
+
+    if not lib.image_exists(lib.BASE_IMAGE):
+        subprocess.run([sys.executable, str(KIT_DIR / "scripts/build")],
+                       check=True, stdout=subprocess.DEVNULL)
+
+    if not lib.find_manifest(WORKSPACE):
+        if sys.stdin.isatty():
+            # curses checkbox TUI, all options pre-checked; draws on /dev/tty,
+            # prints the selected refs on stdout; esc/crtl-c cancels (exit 2)
+            sel = subprocess.run(
+                [sys.executable, str(KIT_DIR / "scripts/prompt-manifest"),
+                 *lib.default_manifest_refs()],
+                check=False, capture_output=True, text=True)
+            if sel.returncode != 0:
+                print(f"cancelled — no {lib.MANIFEST_NAME} written.", file=sys.stderr)
+                return 1
+            lib.write_manifest(WORKSPACE, sel.stdout.split())
+        else:
+            print(f"error: no {lib.MANIFEST_NAME} in {WORKSPACE} and this run is "
+                  "non-interactive.", file=sys.stderr)
+            print("Create one (see README 'Workspace packages') or run interactively "
+                  "once to generate it.", file=sys.stderr)
+            return 1
+
+    tag, hash_, refs = lib.select_image(WORKSPACE)
+    if hash_:
+        lib.touch_last_used(hash_)
+        lib.ensure_variant_image(tag, refs)
+    try:
+        lib.prune_variants()
+    except Exception:
+        pass
+
+    # Run against a temp copy of the kit whose image points at the variant.
+    run_kit = Path(tempfile.mkdtemp())
+    try:
+        shutil.copy(KIT_DIR / "spec.yaml", run_kit / "spec.yaml")
+        shutil.copytree(KIT_DIR / "files", run_kit / "files")
+        spec = (run_kit / "spec.yaml").read_text()
+        spec = re.sub(r"^image: .*", f'image: "{tag}"', spec, count=1, flags=re.M)
+        (run_kit / "spec.yaml").write_text(spec)
+
+        # --rm cannot be combined with --detach, so drop it then.
+        rm_flag = [] if "--detach" in sys.argv[1:] else ["--rm"]
+        os.execvp("sbx", ["sbx", "run", *rm_flag, str(run_kit), str(WORKSPACE),
+                          f"{home}/.pi/agent/models.json:/home/agent/.pi/agent/models.json:ro",
+                          f"{sessions}:/home/agent/.pi/agent/sessions/{key}",
+                          f"{home}/.m2/repository:/home/agent/.m2/repository",
+                          f"{home}/.gradle:/home/agent/.gradle",
+                          f"{home}/.npm/_cacache:/home/agent/.npm/_cacache",
+                          f"{home}/.jbang:/home/agent/.jbang",
+                          f"{home}/.cache:/home/agent/.cache",
+                          "-e", "REQUESTY_API_KEY",
+                          *sys.argv[1:]])
+    finally:
+        shutil.rmtree(run_kit, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)

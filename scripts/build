@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Build the sandbox image and load it into the sbx VM image store. No push."""
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lib  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def main():
+    subprocess.run(["docker", "build", "-t", lib.BASE_IMAGE, str(REPO)], check=True)
+    saved = subprocess.run(["docker", "save", lib.BASE_IMAGE], check=True,
+                           capture_output=True)
+    lib.api("POST", "/docker/images/load", data=saved.stdout)
+    print(f"loaded {lib.BASE_IMAGE} into the sbx VM image store")
+
+
+if __name__ == "__main__":
+    main()
