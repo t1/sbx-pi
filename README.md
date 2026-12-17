@@ -71,9 +71,10 @@ variant image `127.0.0.1:5411/sbx-pi:local-<hash12>` on top of the base image wi
 temporary copy of the kit. Consequences:
 
 - Change the manifest → new hash → automatic rebuild on next start; unchanged manifest → image reused, no rebuild.
-- No `apm.toml` → on an interactive run you get a `Y/n` prompt per default package (tdder, requesty — both
-  pre-selected) and the answers are written as the workspace's `apm.toml`. On a **non-interactive run** (no TTY,
-  e.g. CI/scripts) this is a hard error — create the manifest first.
+- No `apm.toml` → on an interactive run you get a checkbox TUI (`scripts/prompt_manifest.py`, curses; up/down,
+  space to toggle, return to confirm, esc to cancel — tdder and requesty pre-checked) and the selection is
+  written as the workspace's `apm.toml`. Without python3 it falls back to a `Y/n` prompt per package. On a
+  **non-interactive run** (no TTY, e.g. CI/scripts) this is a hard error — create the manifest first.
 - The **base image ships no pi packages**; variants are built locally on first use (CI builds only the base).
 - Variant images unused for 30 days are pruned (last-used tracked via mtime in `~/.config/sbx-pi/last-used/`; the base
   image is never pruned). Tune with `SBX_PI_PRUNE_AFTER_DAYS`; state dir override: `SBX_PI_STATE_DIR`.

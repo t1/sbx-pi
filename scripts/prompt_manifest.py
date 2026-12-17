@@ -44,7 +44,10 @@ if __name__ == "__main__":
     options = sys.argv[1:]
     if not options:
         sys.exit(2)
-    selected = curses.wrapper(main, options)
+    try:
+        selected = curses.wrapper(main, options)
+    except KeyboardInterrupt:
+        sys.exit(2)  # Ctrl+C = cancel (wrapper's finally restores the terminal)
     if selected is None:
         sys.exit(2)
     for ref in selected:
