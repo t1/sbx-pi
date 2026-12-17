@@ -18,9 +18,10 @@ Run from the workspace directory you want the sandbox to open (the kit itself
 is resolved relative to the script, so you can invoke it from anywhere):
 
 ```sh
-# 1. Build the image and load it into the sbx VM image store (once, and
-#    again after changing the Dockerfile)
-./scripts/build.sh
+# 1. (Optional) Build the image and load it into the sbx VM image store —
+#    `scripts/sbx-pi` does this automatically on first run if the base image
+#    is missing; run it manually only after changing the Dockerfile:
+#    ./scripts/build.sh
 
 # 2. Short alias (optional) — the script bind-mounts your host pi models
 #    config read-only, persists this workspace's pi sessions in its own

@@ -44,8 +44,10 @@ mkdir -p "$HOME/.m2/repository" "$HOME/.gradle" "$HOME/.npm/_cacache" \
   "$HOME/.jbang" "$HOME/.cache"
 
 # Resolve the image for this workspace: a content-hashed variant built from
-# the workspace's apm.toml (or the default refs when it has none). Built and
-# loaded into the VM image store on first use; stale variants are pruned.
+# the workspace's apm.toml (or the default refs when it has none). The base
+# image is built on demand if missing; variants are built and loaded into
+# the VM image store on first use; stale variants are pruned.
+image_exists "$SBX_PI_BASE_IMAGE" || sh "$KIT_DIR/scripts/build.sh" >/dev/null
 SELECTED=$(select_image "$WORKSPACE")
 IMAGE=$(printf '%s' "$SELECTED" | cut -d' ' -f1)
 HASH=$(printf '%s' "$SELECTED" | cut -d' ' -f2)
