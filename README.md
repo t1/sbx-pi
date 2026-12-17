@@ -18,12 +18,7 @@ Run from the workspace directory you want the sandbox to open (the kit itself
 is resolved relative to the script, so you can invoke it from anywhere):
 
 ```sh
-# 1. (Optional) Build the image and load it into the sbx VM image store —
-#    `scripts/sbx-pi` does this automatically on first run if the base image
-#    is missing; run it manually only after changing the Dockerfile:
-#    ./scripts/build.sh
-
-# 2. Short alias (optional) — the script bind-mounts your host pi models
+# 1. Short alias (optional) — the script bind-mounts your host pi models
 #    config read-only, persists this workspace's pi sessions in its own
 #    per-project host dir, shares your host tool caches (~/.m2, ~/.gradle,
 #    ~/.npm, ~/.jbang, ~/.cache) rw, and passes the API key from your shell env.
@@ -31,9 +26,11 @@ is resolved relative to the script, so you can invoke it from anywhere):
 #    (the same dir pi uses for that working directory) and are mounted rw
 #    at the same path in the sandbox — each workspace gets its own dir,
 #    so sandboxes never see other workspaces' sessions.
+#    The base image is built automatically on first run if missing
+#    (run ./scripts/build.sh manually only after changing the Dockerfile).
 alias sbx-pi="$PWD/scripts/sbx-pi"
 
-# 3. Run it
+# 2. Run it
 sbx-pi
 
 # advanced: pass args to sbx, e.g. to name the sandbox (default derives from the current dir)
