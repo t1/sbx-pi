@@ -13,10 +13,11 @@ default_manifest_refs() {
   printf '%s\n' 'git:github.com/t1/tdder' 'npm:pi-requesty-discover'
 }
 
-# Path of the workspace manifest, or empty if none.
+# Path of the workspace manifest, or empty if none. Always exits 0.
 find_manifest() {
   local f="$1/$SBX_PI_MANIFEST_NAME"
-  [ -f "$f" ] && printf '%s\n' "$f"
+  if [ -f "$f" ]; then printf '%s\n' "$f"; fi
+  return 0
 }
 
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
@@ -72,4 +73,98 @@ is_stale() {
   [ "$lu" -eq 0 ] && lu=$created
   cutoff=$(( now - SBX_PI_PRUNE_AFTER_DAYS * 86400 ))
   [ "$lu" -lt "$cutoff" ]
+}
+
+# --- VM image store access via the sandboxd docker socket ---
+
+sbx_sock() {
+  if [ -n "${SBX_PI_SOCK:-}" ]; then printf '%s\n' "$SBX_PI_SOCK"; return; fi
+  sbx daemon status | sed -n 's/.*Socket:[[:space:]]*\(.*\)/\1/p'
+}
+
+# api METHOD PATH [DATA] — talk to the VM's docker daemon.
+api() {
+  local method=$1 path=$2
+  if [ $# -ge 3 ]; then
+    curl -sf --unix-socket "$(sbx_sock)" -X "$method" --data-binary "$3" "http://localhost$path"
+  else
+    curl -sf --unix-socket "$(sbx_sock)" -X "$method" "http://localhost$path"
+  fi
+}
+
+image_exists() { api GET "/docker/images/$1/json" >/dev/null 2>&1; }
+
+# All variant tags currently in the VM store.
+list_variant_tags() {
+  api GET /docker/images/json \
+    | grep -o "$SBX_PI_REGISTRY/sbx-pi:local-[a-f0-9]*" | sort -u
+}
+
+# Docker's RFC3339 Created -> epoch seconds (GNU/BSD date). Reads arg or stdin.
+iso8601_epoch() {
+  local t=${1:-}
+  [ -n "$t" ] || read t
+  t=${t%.*}; t=${t%Z}
+  if date -d "$t" +%s >/dev/null 2>&1; then date -d "$t" +%s; else date -j -f '%Y-%m-%dT%H:%M:%S' "$t" +%s; fi
+}
+
+created_epoch() { # tag
+  api GET "/docker/images/$1/json" | grep -o '"Created":"[^"]*"' | head -1 | cut -d'"' -f4 | iso8601_epoch
+}
+# Build a variant image on top of the base image and load it into the VM
+# store (same flow as scripts/build.sh). args: tag refs...
+build_variant_image() {
+  local tag=$1; shift
+  local tmp; tmp=$(mktemp -d)
+  {
+    printf 'FROM %s\nUSER agent\nRUN pi install' "$SBX_PI_BASE_IMAGE"
+    local r
+    for r in "$@"; do printf ' %s' "$r"; done
+    printf '\n'
+  } > "$tmp/Dockerfile"
+  docker build -q -t "$tag" "$tmp"
+  docker save "$tag" \
+    | curl -sf --unix-socket "$(sbx_sock)" -X POST \
+        -H 'Content-Type: application/x-tar' --data-binary @- \
+        "http://localhost/docker/images/load"
+  rm -rf "$tmp"
+}
+
+# Ensure the variant image for a manifest exists in the VM store.
+ensure_variant_image() { # tag refs...
+  local tag=$1; shift
+  image_exists "$tag" || build_variant_image "$tag" "$@"
+}
+
+# Delete variant images unused for more than SBX_PI_PRUNE_AFTER_DAYS.
+# The base image (no local- suffix) is never pruned.
+prune_variants() {
+  local now tag h created
+  now=$(date +%s)
+  for tag in $(list_variant_tags); do
+    h=$(variant_hash "$tag")
+    created=$(created_epoch "$tag")
+    if is_stale "$h" "$created" "$now"; then
+      api DELETE "/docker/images/$tag?force=1" >/dev/null 2>&1 || true
+      rm -f "$SBX_PI_STATE_DIR/last-used/$h"
+    fi
+  done
+}
+
+# Resolve the image to run for a workspace: variant tag for its manifest
+# (apm.toml), or for the default refs when the workspace has none.
+# Echoes one line: "tag hash ref1 ref2 ...".
+select_image() { # workspace
+  local ws=$1 m refs hash tag
+  m=$(find_manifest "$ws")
+  if [ -n "$m" ]; then
+    refs=$(apm_deps "$m" | tr '\n' ' ')
+    hash=$(manifest_hash "$m")
+  else
+    refs=$(default_manifest_refs | tr '\n' ' ')
+    hash=$(default_manifest_refs | sha256 | cut -d' ' -f1)
+  fi
+  refs=${refs% }
+  tag=$(variant_tag "$hash")
+  printf '%s %s %s\n' "$tag" "$(variant_hash "$tag")" "$refs"
 }
