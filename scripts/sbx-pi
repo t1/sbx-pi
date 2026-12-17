@@ -17,10 +17,13 @@ Usage: sbx-pi [sbx args...] [-- pi args...]
 """
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
 import tempfile
+import termios
+import tty
 from pathlib import Path
 
 KIT_DIR = Path(__file__).resolve().parent.parent
@@ -33,6 +36,71 @@ WORKSPACE = Path.cwd()
 def session_key(workspace):
     """pi's session-dir name for a cwd: --<cwd, leading / stripped, / \\ : -> -->."""
     return "--" + str(workspace).lstrip("/\\").replace("/", "-").replace("\\", "-").replace(":", "-") + "--"
+
+
+def read_key(fd):
+    """One keypress: 'up'/'down' for arrows, 'esc' for escape/ctrl-c, else the char.
+
+    Uses os.read (not buffered stdin) so select() sees unconsumed bytes.
+    """
+    ch = os.read(fd, 1).decode()
+    if ch == "\x03":  # Ctrl+C (raw mode: no SIGINT)
+        return "esc"
+    if ch != "\x1b":
+        return ch
+    r, _, _ = select.select([fd], [], [], 0.05)
+    if not r:
+        return "esc"
+    b1 = os.read(fd, 1).decode()
+    if b1 in "O[":
+        return {"A": "up", "B": "down"}.get(os.read(fd, 1).decode(), "esc")
+    return "esc"
+
+
+def pick_packages(options, workspace):
+    """Minimal checkbox picker (in-place ANSI redraw, no fullscreen TUI).
+
+    All options pre-checked. Returns the selected refs, or None on esc/ctrl-c.
+    Draws on stdout; the caller must have a tty there (or /dev/tty).
+    """
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    checked = [True] * len(options)
+    cur = 0
+    header = (f"No {lib.MANIFEST_NAME} in {workspace} — pick the pi packages to bake into this "
+              f"workspace's sandbox image\nThis will be written to {lib.MANIFEST_NAME}.").split("\n")
+    help_line = "\x1b[2mup/down: move  space: toggle  return: ok  esc: cancel\x1b[0m"
+    nlines = len(options) + len(header) + 1
+    try:
+        tty.setraw(fd)
+        first = True
+        while True:
+            lines = header + [
+                f"{'>' if i == cur else ' '} [{'x' if on else ' '}] {opt}"
+                for i, (opt, on) in enumerate(zip(options, checked))
+            ] + [help_line]
+            if first:
+                first = False
+            else:
+                sys.stdout.write(f"\x1b[{nlines}A")
+            for line in lines:
+                sys.stdout.write("\x1b[2K" + line + "\r\n")  # raw mode: \n alone doesn't CR
+            sys.stdout.flush()
+            key = read_key(fd)
+            if key == "up":
+                cur = (cur - 1) % len(options)
+            elif key == "down":
+                cur = (cur + 1) % len(options)
+            elif key == " ":
+                checked[cur] = not checked[cur]
+            elif key in ("\r", "\n"):
+                return [opt for opt, on in zip(options, checked) if on]
+            elif key == "esc":
+                return None
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        sys.stdout.write("\n")
+        sys.stdout.flush()
 
 
 def main():
@@ -52,16 +120,22 @@ def main():
 
     if not lib.find_manifest(WORKSPACE):
         if sys.stdin.isatty():
-            # curses checkbox TUI, all options pre-checked; draws on /dev/tty,
-            # prints the selected refs on stdout; esc/crtl-c cancels (exit 2)
-            sel = subprocess.run(
-                [sys.executable, str(KIT_DIR / "scripts/prompt-manifest"),
-                 *lib.default_manifest_refs()],
-                check=False, capture_output=True, text=True)
-            if sel.returncode != 0:
+            # checkbox picker, all options pre-checked; draws on /dev/tty so it
+            # works with captured stdout; esc/ctrl-c cancels
+            saved = os.dup(1)
+            try:
+                os.dup2(os.open("/dev/tty", os.O_RDWR), 1)
+                try:
+                    refs = pick_packages(lib.default_manifest_refs(), WORKSPACE)
+                except KeyboardInterrupt:
+                    refs = None
+            finally:
+                os.dup2(saved, 1)
+                os.close(saved)
+            if refs is None:
                 print(f"cancelled — no {lib.MANIFEST_NAME} written.", file=sys.stderr)
                 return 1
-            lib.write_manifest(WORKSPACE, sel.stdout.split())
+            lib.write_manifest(WORKSPACE, refs)
         else:
             print(f"error: no {lib.MANIFEST_NAME} in {WORKSPACE} and this run is "
                   "non-interactive.", file=sys.stderr)

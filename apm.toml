@@ -1,0 +1,3 @@
+[dependencies]
+"apm:github.com/t1/tdder" = "*"
+"npm:pi-requesty-discover" = "*"

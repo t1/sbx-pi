@@ -71,7 +71,7 @@ variant image `127.0.0.1:5411/sbx-pi:local-<hash12>` on top of the base image wi
 temporary copy of the kit. Consequences:
 
 - Change the manifest → new hash → automatic rebuild on next start; unchanged manifest → image reused, no rebuild.
-- No `apm.toml` → on an interactive run you get a checkbox TUI (`scripts/prompt-manifest`, curses; up/down,
+- No `apm.toml` → on an interactive run you get a checkbox picker (inline in `scripts/sbx-pi`; up/down,
   space to toggle, return to confirm, esc to cancel — tdder and requesty pre-checked) and the selection is
   written as the workspace's `apm.toml`. Without python3 it falls back to a `Y/n` prompt per package. On a
   **non-interactive run** (no TTY, e.g. CI/scripts) this is a hard error — create the manifest first.
