@@ -4,9 +4,11 @@ Env overrides: SBX_PI_REGISTRY, SBX_PI_STATE_DIR, SBX_PI_PRUNE_AFTER_DAYS,
 SBX_PI_MANIFEST_NAME, SBX_PI_SOCK.
 """
 import hashlib
+import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -117,10 +119,34 @@ def api(method, path, data=None):
     return subprocess.run(cmd, input=data, capture_output=True).stdout
 
 
+def require_docker():
+    """Exit with a clean message if the host docker daemon isn't reachable."""
+    r = subprocess.run(["docker", "info"], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit("error: cannot reach the docker daemon — is Docker running?\n"
+                 "Start Docker Desktop (or the daemon) and try again.")
+
+
 def image_exists(tag):
     """Host daemon (variants are always built there first)."""
     return subprocess.run(["docker", "image", "inspect", tag],
                           capture_output=True).returncode == 0
+
+
+def vm_image_exists(tag):
+    """True if tag is already in the sbx VM image store (what `sbx run` uses).
+
+    Returns False if the VM API is unreachable, so callers fall back to
+    building via the host daemon.
+    """
+    try:
+        out = api("GET", "/docker/images/json")
+        images = json.loads(out.decode() or "[]")
+    except Exception:
+        return False
+    if isinstance(images, dict):  # tolerate a single-object response
+        images = [images]
+    return any(tag in (img.get("RepoTags") or []) for img in images)
 
 
 def list_variant_tags():
@@ -153,8 +179,15 @@ def build_variant_image(tag, refs):
 
 
 def ensure_variant_image(tag, refs):
+    """Make sure tag is in the VM image store, building only if needed."""
+    if vm_image_exists(tag):
+        return
     if not image_exists(tag):
-        build_variant_image(tag, refs)
+        build_variant_image(tag, refs)  # builds on host and loads into the VM
+        return
+    # On the host but not in the VM store: just transfer it.
+    saved = subprocess.run(["docker", "save", tag], check=True, capture_output=True)
+    api("POST", "/docker/images/load", data=saved.stdout)
 
 
 def prune_variants():

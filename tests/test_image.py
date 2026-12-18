@@ -51,6 +51,10 @@ while [ $# -gt 0 ]; do
 done
 echo "curl $method $url" >> "$CALL_LOG"
 case "$url" in
+  */images/json)
+    # VM image store: $FAKE_DIR/vm-images.json if present, else host images.json
+    if [ -f "$FAKE_DIR/vm-images.json" ]; then cat "$FAKE_DIR/vm-images.json";
+    else cat "$FAKE_DIR/images.json" 2>/dev/null || echo "[]"; fi;;
   */images/load) echo "loaded";;
   */images/*) echo "deleted ${url%%\\?*}" >> "$CALL_LOG";;
 esac
@@ -90,6 +94,16 @@ class ImageTest(unittest.TestCase):
         self.assertTrue(lib.image_exists("127.0.0.1:5411/sbx-pi:local"))
         self.assertFalse(lib.image_exists("127.0.0.1:5411/sbx-pi:local-bbb111222333"))
 
+    def test_vm_image_exists(self):
+        (FAKE / "vm-images.json").write_text(
+            f'[{{"RepoTags":["127.0.0.1:5411/sbx-pi:local-aaa111222333"]}}]\n')
+        self.assertTrue(lib.vm_image_exists("127.0.0.1:5411/sbx-pi:local-aaa111222333"))
+        self.assertFalse(lib.vm_image_exists("127.0.0.1:5411/sbx-pi:local-bbb111222333"))
+        (FAKE / "vm-images.json").unlink()  # falls back to host images.json
+        (FAKE / "images.json").write_text(
+            f'[{{"RepoTags":["127.0.0.1:5411/sbx-pi:local"]}}]\n')
+        self.assertTrue(lib.vm_image_exists("127.0.0.1:5411/sbx-pi:local"))
+
     def test_ensure_variant_image(self):
         (FAKE / "images.json").write_text(
             f'{{"Created":"{ISO}","RepoTags":["127.0.0.1:5411/sbx-pi:local-aaa111222333"]}}\n')
@@ -101,6 +115,18 @@ class ImageTest(unittest.TestCase):
         self.assertIn("docker build", calls())
         self.assertIn("docker save", calls())
         self.assertIn("curl POST http://localhost/docker/images/load", calls())
+
+    def test_ensure_variant_image_host_only_transfers_without_build(self):
+        # On the host daemon but not in the VM store: save+load, no build.
+        (FAKE / "images.json").write_text(
+            f'{{"Created":"{ISO}","RepoTags":["127.0.0.1:5411/sbx-pi:local-aaa111222333"]}}\n')
+        (FAKE / "vm-images.json").write_text("[]\n")
+        lib.ensure_variant_image("127.0.0.1:5411/sbx-pi:local-aaa111222333",
+                                 ["git:github.com/x/y"])
+        c = calls()
+        self.assertNotIn("docker build", c)
+        self.assertIn("docker save", c)
+        self.assertIn("curl POST http://localhost/docker/images/load", c)
 
     def test_prune_variants(self):
         (FAKE / "images.json").write_text(

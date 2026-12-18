@@ -76,6 +76,28 @@ class LibTest(unittest.TestCase):
         self.assertTrue(lib.is_stale("oldhash", now - 31 * 86400, now))
         self.assertFalse(lib.is_stale("nostate", now, now))
 
+    def test_require_docker_exits_when_daemon_down(self):
+        class FakeCompleted:
+            returncode = 1
+        orig = lib.subprocess.run
+        lib.subprocess.run = lambda *a, **k: FakeCompleted()
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                lib.require_docker()
+            self.assertIn("docker daemon", str(cm.exception))
+        finally:
+            lib.subprocess.run = orig
+
+    def test_require_docker_ok_when_daemon_up(self):
+        class FakeCompleted:
+            returncode = 0
+        orig = lib.subprocess.run
+        lib.subprocess.run = lambda *a, **k: FakeCompleted()
+        try:
+            lib.require_docker()  # must not raise
+        finally:
+            lib.subprocess.run = orig
+
     def test_select_image(self):
         tag, hash_, refs = lib.select_image(self.ws)
         self.assertEqual((tag, hash_, refs), ("127.0.0.1:5411/sbx-pi:local", "", []))

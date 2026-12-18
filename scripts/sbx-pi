@@ -114,10 +114,6 @@ def main():
     for d in [".m2/repository", ".gradle", ".npm/_cacache", ".jbang", ".cache"]:
         (home / d).mkdir(parents=True, exist_ok=True)
 
-    if not lib.image_exists(lib.BASE_IMAGE):
-        subprocess.run([sys.executable, str(KIT_DIR / "scripts/build")],
-                       check=True, stdout=subprocess.DEVNULL)
-
     if not lib.find_manifest(WORKSPACE):
         if sys.stdin.isatty():
             # checkbox picker, all options pre-checked; draws on /dev/tty so it
@@ -144,13 +140,21 @@ def main():
             return 1
 
     tag, hash_, refs = lib.select_image(WORKSPACE)
+    if not lib.vm_image_exists(tag):
+        # Image not in the VM store yet: building/loading it needs the host
+        # docker daemon. If it's already there, `sbx run` works without it.
+        lib.require_docker()
+        if not lib.image_exists(lib.BASE_IMAGE):
+            subprocess.run([sys.executable, str(KIT_DIR / "scripts/build")],
+                           check=True, stdout=subprocess.DEVNULL)
+        if hash_:
+            lib.ensure_variant_image(tag, refs)
     if hash_:
         lib.touch_last_used(hash_)
-        lib.ensure_variant_image(tag, refs)
     try:
         lib.prune_variants()
     except Exception:
-        pass
+        pass  # pruning is best-effort; without the host daemon it's a no-op
 
     # Run against a temp copy of the kit whose image points at the variant.
     run_kit = Path(tempfile.mkdtemp())

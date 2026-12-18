@@ -11,6 +11,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def main():
+    lib.require_docker()
     subprocess.run(["docker", "build", "-t", lib.BASE_IMAGE, str(REPO)], check=True)
     saved = subprocess.run(["docker", "save", lib.BASE_IMAGE], check=True,
                            capture_output=True)
